@@ -358,7 +358,8 @@ a.rowlink:hover { background: var(--panel-2); }
 #view > * { animation: enter .18s cubic-bezier(.2, .8, .2, 1) backwards; }
 @keyframes enter { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) { #view > * { animation: none; } }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+.panel .body form .field input:not([type=checkbox]), .panel .body form .field select { max-width: 520px; }
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow); min-width: 0; }
 .tile.link { cursor: pointer; }
 @media (hover: hover) and (pointer: fine) { .tile.link:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); } }
@@ -1250,12 +1251,18 @@ async function viewKnowledge() {
   const size = b => b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1000)) + " KB";
   v.innerHTML = `<section class="panel" style="margin-bottom:18px"><header><h2>Add files</h2></header><div class="body">
     <p style="margin-top:0">PDF, Word (.docx), text, Markdown, CSV, JSON, YAML, XML or logs, up to 20 MB each. The search runs on this server, for free, and matches words rather than meanings, so name things in your instructions the way the files do. Then tick the files in an assistant's Setup tab.</p>
-    <form id="up" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><input type="file" id="files" name="file" multiple required aria-label="Files to add"><button class="btn" id="upGo">${ICON.plus}Add</button></form>
+    <form id="up" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><input type="file" id="files" name="file" multiple hidden aria-label="Files to add"><button type="button" class="btn ghost" id="pickFiles2">Choose files</button><span class="muted" id="picked">No file chosen</span><button class="btn" id="upGo" disabled>${ICON.plus}Add</button></form>
     <div class="error" id="err" role="alert"></div></div></section>
   ${files.length ? `<div class="tiles">${files.map(file => `<article class="tile"><div class="head"><div class="grow"><div class="name">${esc(file.name)}</div><div class="sub">${esc(size(file.bytes))} · ${esc(num(file.passages))} passages</div></div></div>
       <div class="actions"><span style="flex:1"></span><button class="btn ghost small quiet-danger" data-del="${esc(file.id)}">Delete</button></div></article>`).join("")}</div>`
     : `<div class="panel empty">No files yet. Prices, opening hours, policies: whatever callers ask about.<br><button class="btn" type="button" id="pickFiles">Choose files</button></div>`}`;
   if ($("#pickFiles")) $("#pickFiles").onclick = () => $("#files").click();
+  $("#pickFiles2").onclick = () => $("#files").click();
+  $("#files").onchange = () => {
+    const n = $("#files").files.length;
+    $("#picked").textContent = n === 0 ? "No file chosen" : n === 1 ? $("#files").files[0].name : `${n} files`;
+    $("#upGo").disabled = n === 0;
+  };
   $("#up").onsubmit = async e => {
     e.preventDefault();
     const button = $("#upGo");
@@ -2019,7 +2026,7 @@ async function viewTools() {
   const where = t => t.type === "transferCall" ? (t.destinations || []).map(d => d.number).join(", ") : t.type === "apiRequest" ? `${t.method || "POST"} ${t.url ? new URL(t.url, location.href).host : ""}` : t.server?.url ? new URL(t.server.url, location.href).host : "";
   const v = $("#view");
   v.innerHTML = `<section class="panel" style="margin-bottom:18px">${tools.length ? `<div class="scroll"><table class="table"><thead><tr><th>Tool</th><th class="hide-sm">Kind</th><th class="hide-sm">Goes to</th><th>Used by</th><th></th></tr></thead><tbody>
-    ${tools.map(t => `<tr><td><b>${esc(nameOf(t))}</b>${t.function?.description ? `<div class="muted">${esc(t.function.description)}</div>` : ""}</td><td class="hide-sm">${esc(TOOL_LABEL[t.type] || t.type)}</td><td class="hide-sm muted">${esc(where(t) || "—")}</td><td>${usedBy(t).length ? esc(usedBy(t).join(", ")) : `<span class="muted">No assistant yet</span>`}</td><td class="num"><button class="btn ghost small quiet-danger" data-del="${esc(t.id)}">Delete</button></td></tr>`).join("")}
+    ${tools.map(t => `<tr><td><b>${esc(nameOf(t))}</b>${tools.filter(o => nameOf(o) === nameOf(t)).length > 1 ? ` <span class="muted">#${esc(String(t.id).slice(0, 4))}</span>` : ""}${t.function?.description ? `<div class="muted">${esc(t.function.description)}</div>` : ""}</td><td class="hide-sm">${esc(TOOL_LABEL[t.type] || t.type)}</td><td class="hide-sm muted">${esc(where(t) || "—")}</td><td>${usedBy(t).length ? esc(usedBy(t).join(", ")) : `<span class="muted">No assistant yet</span>`}</td><td class="num"><button class="btn ghost small quiet-danger" data-del="${esc(t.id)}">Delete</button></td></tr>`).join("")}
   </tbody></table></div>` : `<div class="empty">No tools yet. A tool lets an assistant do something during a call: look up an order on your server, transfer to a person, hang up. Make one below, then tick it in the assistant's Tools tab.</div>`}</section>
   <section class="panel"><header><h2>New tool</h2></header><div class="body"><form id="toolForm">
     <div class="field"><label for="tKind">What it does</label><select id="tKind">${TOOL_KINDS.map(([k, l]) => option(k, l, "function")).join("")}</select></div>
@@ -2681,7 +2688,7 @@ async function viewRoutes() {
   const v = $("#view");
   v.innerHTML = `<div class="toolbar"><span class="muted">Assistants on a route start on the first one in its order: the fastest, the cheapest or yours. When it fails (a rejected key, no credit, a rate limit, an outage) or, for a model, is slow to answer, the next one takes over, and the one that let the route down rests for a while, so the next calls start on the next one. A route can hold models, transcribers or voices.</span><span class="spacer"></span><a class="btn" href="#routes/new">${ICON.plus}New model route</a><a class="btn ghost" href="#routes/new-transcriber">${ICON.plus}Transcriber route</a><a class="btn ghost" href="#routes/new-voice">${ICON.plus}Voice route</a></div>
   ${list.length ? `<div class="tiles">${list.map(r => `<article class="tile link" tabindex="0" data-id="${esc(r.id)}">
-      <div class="head"><span class="avatar">${r.models.length}</span><div class="grow"><div class="name">${esc(r.name)}${kindOf(r) === "model" ? "" : ` <span class="badge">${esc(KIND_TITLE[kindOf(r)])}</span>`}</div><div class="sub">${users(r) ? `Used by ${users(r)} assistant${users(r) === 1 ? "" : "s"}` : "No assistant uses it yet"}</div></div></div>
+      <div class="head"><span class="avatar">${esc(initials(r.name))}</span><div class="grow"><div class="name">${esc(r.name)}${kindOf(r) === "model" ? "" : ` <span class="badge">${esc(KIND_TITLE[kindOf(r)])}</span>`}</div><div class="sub">${users(r) ? `Used by ${users(r)} assistant${users(r) === 1 ? "" : "s"}` : "No assistant uses it yet"}</div></div></div>
       <ol class="route-chain">${r.next.map(i => r.models[i]).map(m => `<li><span>${esc(memberLabel(kindOf(r), m))}</span>${m.firstTokenMs != null ? `<span class="muted">${ms(m.firstTokenMs)}</span>` : ""}${m.restingSeconds ? `<span class="badge warn">${esc(restLabel(m.restingSeconds))}</span>` : ""}</li>`).join("")}</ol>
       <div class="sub"><b>${esc(PRESET_NAME[r.preset] || "Custom")}</b> · ${esc(routeRules(r))}</div>
     </article>`).join("")}</div>`
@@ -3247,13 +3254,13 @@ async function viewSettings() {
   const alertsNow = tab === "alerts" ? await api("/settings/alerts") : null;
   const v = $("#view");
   v.innerHTML = `<div class="toolbar">${tabs([["api", "API access"], ["recordings", "Recordings"], ["alerts", "Alerts"], ["security", "Password"]], tab, "st")}</div>
-  ${tab === "alerts" ? `<section class="panel" style="max-width:620px"><header><h2>Alerts</h2></header><div class="body"><form id="alertForm">
+  ${tab === "alerts" ? `<section class="panel"><header><h2>Alerts</h2></header><div class="body"><form id="alertForm">
       <div class="field"><label for="alertUrl">Tell this address when a call fails</label><p class="hint">OpenRing sends a small message (<code>{"type": "call-failed", "call": {…}}</code>) within half a minute of a call ending because a key was rejected, credit ran out or a line wouldn't connect. Point it at a Slack or Discord incoming webhook through a small relay, Zapier, n8n or your own server. The caller's number and the conversation are never in it. Empty: no alerts.</p>
         <input id="alertUrl" type="url" placeholder="https://hooks.example.com/openring" value="${esc(alertsNow.alertWebhook || "")}" spellcheck="false" autocomplete="off"></div>
       <div class="error" id="err" role="alert"></div>
       <p class="muted" id="alertSaved" role="status" style="font-size:13px"></p>
       <div class="row-actions"><span class="spacer"></span><button type="button" class="btn ghost" id="alertTest">Send a test</button><button class="btn">Save</button></div></form></div></section>`
-  : tab === "recordings" ? `<section class="panel" style="max-width:520px"><header><h2>Recordings</h2></header><div class="body"><form id="recForm">
+  : tab === "recordings" ? `<section class="panel"><header><h2>Recordings</h2></header><div class="body"><form id="recForm">
       <div class="field"><label for="recDays">Delete recordings after</label><p class="hint">Days. Applies to every recording on this server; 0 keeps them for good. Recording itself is turned on per assistant.</p><input id="recDays" type="number" min="0" max="36500" step="1" required value="${esc(rec.retentionDays)}" style="max-width:120px"></div>
       <div class="error" id="err" role="alert"></div>
       <p class="muted" id="recSaved" role="status" style="font-size:13px"></p>
@@ -3271,7 +3278,7 @@ async function viewSettings() {
       <div class="field"><label>Twilio voice webhook</label><p class="hint">Set it on each number, HTTP POST.</p><div class="copyline"><code>${esc(info.twilioVoiceUrl)}</code><button class="btn ghost small" data-copy="${esc(info.twilioVoiceUrl)}">${ICON.copy}Copy</button></div></div>
       <div class="field"><label>Version</label><span class="muted">OpenRing ${esc(info.version)}</span></div>
     </div></section></div>`
-  : `<section class="panel" style="max-width:520px"><header><h2>Change password</h2></header><div class="body"><form id="pwForm">
+  : `<section class="panel"><header><h2>Change password</h2></header><div class="body"><form id="pwForm">
       <div class="field"><label for="cur">Current password</label><input id="cur" type="password" required autocomplete="current-password"></div>
       <div class="field"><label for="np">New password</label><input id="np" type="password" required minlength="8" autocomplete="new-password"></div>
       <div class="field"><label for="np2">Repeat new password</label><input id="np2" type="password" required autocomplete="new-password"></div>
@@ -3495,7 +3502,8 @@ async function openJump() {
     ...ns.map(n => ["Number", `${n.number}${n.name ? " · " + n.name : ""}`, "calls?number=" + n.id]),
     ...cs.map(c => ["Campaign", c.name || "Campaign", "campaigns/" + c.id]),
     ...calls.map(c => ["Call", `${caller(c)} · ${when(c.createdAt)}`, "calls/" + c.id, c.id]),
-    ...[["Home", "home"], ["Calls", "calls"], ["Providers", "providers"], ["Settings", "settings"], ["Model routes", "routes"]].map(([n, h]) => ["Page", n, h]),
+    ...Object.keys(views).map(n => ["Page", n === "numbers" ? "Phone numbers" : n[0].toUpperCase() + n.slice(1), n]),
+    ...[["New assistant", "assistants/new"], ["New squad", "squads/new"], ["New model route", "routes/new"], ["New tool", "tools"], ["Alerts", "settings"]].map(([n, h]) => ["Action", n, h]),
   ];
   let at = 0, shown = [];
   const draw = () => {

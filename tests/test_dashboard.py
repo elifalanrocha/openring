@@ -538,3 +538,15 @@ def test_dashboard_names_a_missing_page_and_alerts_can_be_tested():
     html = (Path(__file__).parent.parent / "openring" / "static" / "index.html").read_text(encoding="utf-8")
     assert "There is no page called" in html and "/settings/alerts/test" in html
     assert "Call facts</h2>" not in html
+
+
+def test_dashboard_forms_share_one_width_and_the_jump_box_reaches_every_page():
+    html = (Path(__file__).parent.parent / "openring" / "static" / "index.html").read_text(encoding="utf-8")
+    assert 'class="panel" style="max-width' not in html and "auto-fit, minmax(290px" in html
+    assert "Object.keys(views)" in html and '"New assistant", "assistants/new"' in html
+    assert "<span class=\"avatar\">${r.models.length}</span>" not in html
+
+
+def test_knowledge_file_picker_is_a_styled_button_not_the_browsers_own_text():
+    html = (Path(__file__).parent.parent / "openring" / "static" / "index.html").read_text(encoding="utf-8")
+    assert 'id="files" name="file" multiple hidden' in html and "No file chosen" in html
