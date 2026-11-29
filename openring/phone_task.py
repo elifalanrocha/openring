@@ -8,9 +8,17 @@ can place any call through `POST /call`.
 
 from __future__ import annotations
 
+import re
+import time
 from typing import Any
 
+import httpx
+
 MAX_CALL_SECONDS = 180
+WAIT_SECONDS = 240  # ringing, the longest call and its analysis
+POLL_SECONDS = 3.0
+ANALYSIS_SECONDS = 30  # how long an ended call may still be without its analysis
+NUMBER = re.compile(r"\+[1-9]\d{7,14}")
 MAX_TASK, MAX_NAME = 2000, 80
 LANGUAGES = {"en": "English", "pt": "Brazilian Portuguese", "es": "Spanish"}
 GREETINGS = {
@@ -102,3 +110,70 @@ def assistant_for(base: dict[str, Any], task: str, on_behalf_of: str, language: 
             ]},
         },
     }
+
+
+def result(call: dict[str, Any]) -> dict[str, Any]:
+    """What a call came to. `achieved` and `answer` count only when the other side said something."""
+    transcript = [{"role": m["role"], "message": m["message"]} for m in call.get("messages") or []
+                  if m.get("role") in ("user", "assistant") and m.get("message")]
+    found = (call.get("analysis") or {}).get("structuredData")
+    if not isinstance(found, dict) or not any(m["role"] == "user" for m in transcript):
+        found = {}
+    achieved, answer = found.get("achieved"), found.get("answer")
+    return {"callId": call["id"], "status": call.get("status"), "endedReason": call.get("endedReason"),
+            "achieved": achieved if isinstance(achieved, bool) else None,
+            "answer": answer if isinstance(answer, str) else None,
+            "durationSeconds": call.get("durationSeconds"), "cost": call.get("cost"), "transcript": transcript}
+
+
+def _line(api: Any, wanted: str) -> dict[str, Any]:
+    numbers = api.call("GET", "/phone-number")
+    if wanted:
+        numbers = [n for n in numbers if n["id"] == wanted]
+    if not numbers:
+        raise ValueError("this OpenRing server has no such phone number: connect one on its Phone numbers page")
+    if len(numbers) > 1:
+        raise ValueError(f"say which phoneNumberId calls: {', '.join(n['id'] for n in numbers)}")
+    return numbers[0]
+
+
+def _wait(api: Any, call_id: str) -> dict[str, Any]:
+    """Look at the call until it has its outcome, or the time is up. Never raises: the call is already placed,
+    and losing its id invites a second one."""
+    deadline, ended_at = time.monotonic() + WAIT_SECONDS, None
+    call: dict[str, Any] = {"id": call_id, "status": "queued"}
+    while True:
+        try:
+            call = api.call("GET", f"/call/{call_id}")
+        except (ValueError, httpx.HTTPError):
+            pass
+        done = False
+        if call.get("status") == "ended":
+            ended_at = ended_at or time.monotonic()
+            heard = any(m.get("role") == "user" for m in call.get("messages") or [])
+            done = "analysis" in call or not heard or time.monotonic() - ended_at >= ANALYSIS_SECONDS
+        if done:
+            return result(call)
+        if time.monotonic() >= deadline:
+            return {**result(call), "note": "no outcome yet: check this callId with get_call; do not call again"}
+        time.sleep(POLL_SECONDS)
+
+
+def run(api: Any, args: dict[str, Any]) -> dict[str, Any]:
+    """Place one call for `args` through `api` (mcp.Api) and report what came of it."""
+    number = str(args["number"]).strip()
+    if not NUMBER.fullmatch(number):
+        raise ValueError("number is one phone number with its country code, digits only, e.g. +5511912345678")
+    line = _line(api, str(args.get("phoneNumberId") or ""))
+    if line.get("assistantId"):
+        base = api.call("GET", f"/assistant/{line['assistantId']}")
+    else:
+        saved = api.call("GET", "/assistant")
+        if not saved:
+            raise ValueError("this OpenRing server has no assistant to borrow a voice from: create one first")
+        base = saved[0]
+    assistant = assistant_for(base, str(args["task"]), str(args["onBehalfOf"]), str(args.get("language") or "en"))
+    call = api.call("POST", "/call", {"phoneNumberId": line["id"], "customer": {"number": number},
+                                      "assistant": assistant})
+    # shortcut: serve() is one thread, so pings wait while this does; thread it if a client drops the server.
+    return _wait(api, call["id"])

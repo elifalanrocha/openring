@@ -5,6 +5,7 @@ It speaks JSON-RPC 2.0, one message per line, with no dependency, and calls the 
 (http://localhost:8000 by default) with OPENRING_API_KEY. Tools:
 
 - `list_assistants`, `list_phone_numbers`: what can call, and from where.
+- `phone_task`: one call with a task, no assistant to set up, and what came of it (phone_task.py).
 - `place_call`: an assistant calls a phone number (OpenRing's POST /call); returns the call id.
 - `get_call`: status, ended reason, duration and transcript of a call.
 - `list_calls`: the last calls.
@@ -22,7 +23,7 @@ from typing import Any, TextIO
 
 import httpx
 
-from . import __version__, netguard
+from . import __version__, netguard, phone_task
 
 PROTOCOL = "2025-06-18"
 TOOLS: list[dict[str, Any]] = [
@@ -30,6 +31,17 @@ TOOLS: list[dict[str, Any]] = [
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "list_phone_numbers", "description": "List the phone numbers this OpenRing server calls from.",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "phone_task",
+     "description": "Phone one person with a task (book, ask, confirm) and wait up to 4 minutes for the outcome. An "
+                    "AI voice that says it is an AI places a real call that costs money: confirm the number and the "
+                    "task with the user first. achieved is null when nothing was confirmed. If it comes back without "
+                    "an outcome, use get_call; never call again just because the answer is not in yet.",
+     "inputSchema": {"type": "object", "required": ["number", "task", "onBehalfOf"], "properties": {
+         "number": {"type": "string", "description": "who to call, with country code, e.g. +5511912345678"},
+         "task": {"type": "string", "description": "what to get done, with every detail the call needs"},
+         "onBehalfOf": {"type": "string", "description": "the name of the person the call is for; said aloud"},
+         "language": {"type": "string", "enum": ["en", "pt", "es"], "description": "default en"},
+         "phoneNumberId": {"type": "string", "description": "which number calls, if the server has several"}}}},
     {"name": "place_call",
      "description": "Have an assistant call a real phone number now. Costs money and reaches a real person: confirm "
                     "with the user first. Returns the call id; check it with get_call.",
@@ -40,7 +52,8 @@ TOOLS: list[dict[str, Any]] = [
          "name": {"type": "string", "description": "the person's name, for {{customer.name}} in the assistant"},
          "context": {"type": "string", "description": "what this call is about, as {{context}} in the assistant's "
                                                                       "prompt and greeting"}}}},
-    {"name": "get_call", "description": "A call's status, ended reason, duration, cost and transcript.",
+    {"name": "get_call", "description": "A call's status, ended reason, duration, cost, transcript and, for a "
+                                        "phone_task call, achieved and answer.",
      "inputSchema": {"type": "object", "required": ["callId"], "properties": {"callId": {"type": "string"}}}},
     {"name": "list_calls", "description": "The last calls on this server, newest first.",
      "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 50}}}},
@@ -68,6 +81,8 @@ def run_tool(api: Api, name: str, args: dict[str, Any]) -> Any:
     if name == "list_phone_numbers":
         return [{"id": n["id"], "number": n.get("number"), "provider": n.get("provider", "twilio"),
                  "assistantId": n.get("assistantId")} for n in api.call("GET", "/phone-number")]
+    if name == "phone_task":
+        return phone_task.run(api, args)
     if name == "place_call":
         customer = {"number": str(args["number"]), **({"name": str(args["name"])} if args.get("name") else {})}
         body: dict[str, Any] = {"phoneNumberId": str(args["phoneNumberId"]), "customer": customer}
@@ -79,10 +94,7 @@ def run_tool(api: Api, name: str, args: dict[str, Any]) -> Any:
         return {"callId": call["id"], "status": call.get("status")}
     if name == "get_call":
         c = api.call("GET", f"/call/{args['callId']}")
-        return {"id": c["id"], "status": c.get("status"), "endedReason": c.get("endedReason"),
-                "durationSeconds": c.get("durationSeconds"), "cost": c.get("cost"),
-                "transcript": [{"role": m["role"], "message": m["message"]} for m in c.get("messages") or []
-                               if m.get("role") in ("user", "assistant") and m.get("message")]}
+        return {"id": c["id"], **phone_task.result(c)}
     if name == "list_calls":
         limit = max(1, min(50, int(args.get("limit") or 10)))
         return [{"id": c["id"], "type": c.get("type"), "status": c.get("status"), "endedReason": c.get("endedReason"),

@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from openring import mcp, twilio
+from openring import mcp, phone_task, twilio
 
 from test_api import ASSISTANT, AUTH, make_client
 
@@ -48,7 +48,8 @@ def test_an_agent_learns_the_tools(agent):
         {"jsonrpc": "2.0", "id": 4, "method": "resources/list"})
     assert init["result"]["serverInfo"]["name"] == "openring" and "tools" in init["result"]["capabilities"]
     names = [t["name"] for t in listed["result"]["tools"]]
-    assert names == ["list_assistants", "list_phone_numbers", "place_call", "get_call", "list_calls"]
+    assert names == ["list_assistants", "list_phone_numbers", "phone_task", "place_call", "get_call", "list_calls"]
+    assert "confirm" in next(t for t in listed["result"]["tools"] if t["name"] == "phone_task")["description"]
     assert "confirm" in next(t for t in listed["result"]["tools"] if t["name"] == "place_call")["description"]
     assert pong["result"] == {} and unknown["error"]["code"] == -32601 and bad["error"]["code"] == -32700
 
@@ -69,6 +70,18 @@ def test_an_agent_places_a_call_and_reads_it(agent):
     assert stored["assistantOverrides"]["variableValues"]["context"] == "Confirm Friday's 3 pm appointment"
     error, calls = tool(api, "list_calls", limit=5)
     assert calls[0]["id"] == placed["callId"]
+
+
+def test_phone_task_places_a_real_openring_call(agent, monkeypatch):
+    api, a, n = agent
+    monkeypatch.setattr(phone_task, "WAIT_SECONDS", 0)
+    api.client.patch(f"/assistant/{a['id']}", json={"voice": {"provider": "11labs", "voiceId": "abc"}})
+    error, got = tool(api, "phone_task", number="+5511912345678", task="Book a table for two", onBehalfOf="Ana")
+    assert not error and got["status"] == "queued" and got["achieved"] is None
+    stored = api.client.get(f"/call/{got['callId']}").json()
+    assert stored["assistant"]["name"] == "phone_task" and stored["customer"] == {"number": "+5511912345678"}
+    error, call = tool(api, "get_call", callId=got["callId"])
+    assert call["id"] == call["callId"] == got["callId"] and call["achieved"] is None
 
 
 def test_mistakes_come_back_as_tool_errors_not_crashes(agent):

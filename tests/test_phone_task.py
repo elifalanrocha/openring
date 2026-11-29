@@ -79,3 +79,113 @@ def test_the_assistant_is_one_openring_accepts(monkeypatch):
     made = build({**BASE, "voice": {"provider": "11labs", "voiceId": "abc"}}, language="pt")
     assert providers.resolve_plan(made).llm_model == "openai/gpt-oss-20b"
     assert list(analysis.plan_of(made)["parts"]) == ["structuredData"]
+
+
+class FakeApi:
+    """OpenRing as the tool sees it: records what is asked, and plays one call document per look (the last repeats)."""
+
+    def __init__(self, looks=(), numbers=({"id": "n1", "assistantId": "base"},), assistants=(BASE,)):
+        self.looks, self.numbers, self.assistants, self.asked = list(looks), list(numbers), list(assistants), []
+
+    def call(self, method, path, body=None):
+        self.asked.append((method, path, body))
+        if path == "/phone-number":
+            return self.numbers
+        if path == "/assistant":
+            return self.assistants
+        if path.startswith("/assistant/"):
+            return self.assistants[0]
+        if method == "POST":
+            return {"id": "c1", "status": "queued"}
+        look = self.looks.pop(0) if len(self.looks) > 1 else self.looks[0]
+        if isinstance(look, Exception):
+            raise look
+        return {"id": "c1", **look}
+
+
+ARGS = {"number": "+5511912345678", "task": "Book a table", "onBehalfOf": "Ana"}
+SPOKE = [{"role": "assistant", "message": "Hi"}, {"role": "user", "message": "Yes, 8 pm is fine"}]
+
+
+def ended(achieved=True, messages=SPOKE, **more):
+    found = {"analysis": {"structuredData": {"achieved": achieved, "answer": "Confirmed at 8 pm"}}}
+    return {"status": "ended", "endedReason": "assistant-ended-call", "durationSeconds": 40, "cost": 0.02,
+            "messages": messages, **found, **more}
+
+
+@pytest.fixture(autouse=True)
+def no_pause(monkeypatch):
+    monkeypatch.setattr(phone_task, "POLL_SECONDS", 0, raising=False)
+
+
+def test_it_waits_for_the_analysis_and_reports():
+    just_ended = {k: v for k, v in ended().items() if k != "analysis"}
+    api = FakeApi([{"status": "queued"}, just_ended, ended()])
+    got = phone_task.run(api, ARGS)
+    assert got == {"callId": "c1", "status": "ended", "endedReason": "assistant-ended-call", "achieved": True,
+                   "answer": "Confirmed at 8 pm", "durationSeconds": 40, "cost": 0.02, "transcript": SPOKE}
+    posted = next(body for method, _, body in api.asked if method == "POST")
+    assert posted["phoneNumberId"] == "n1" and posted["customer"] == {"number": "+5511912345678"}
+    assert posted["assistant"]["name"] == "phone_task"
+
+
+def test_without_a_word_from_the_other_side_nothing_was_achieved(monkeypatch):
+    monkeypatch.setattr(phone_task, "ANALYSIS_SECONDS", 600)
+    monkeypatch.setattr(phone_task, "WAIT_SECONDS", 5)
+    got = phone_task.run(FakeApi([ended(messages=SPOKE[:1])]), ARGS)
+    assert got["achieved"] is None and got["answer"] is None and "note" not in got
+
+
+@pytest.mark.parametrize("found", ["true", None, 1])
+def test_only_a_real_true_or_false_is_a_verdict(found):
+    assert phone_task.result({"id": "c1", **ended(achieved=found)})["achieved"] is None
+
+
+def test_an_analysis_that_never_comes_is_not_a_yes(monkeypatch):
+    monkeypatch.setattr(phone_task, "ANALYSIS_SECONDS", 0)
+    look = {k: v for k, v in ended().items() if k != "analysis"}
+    got = phone_task.run(FakeApi([look]), ARGS)
+    assert got["status"] == "ended" and got["achieved"] is None
+
+
+def test_an_error_while_waiting_keeps_the_call_id():
+    got = phone_task.run(FakeApi([ValueError("OpenRing answered HTTP 500"), ended()]), ARGS)
+    assert got["callId"] == "c1" and got["achieved"] is True
+
+
+@pytest.mark.parametrize("look", [{"status": "in-progress"}, ValueError("down")])
+def test_out_of_time_says_not_to_call_again(monkeypatch, look):
+    monkeypatch.setattr(phone_task, "WAIT_SECONDS", 0)
+    got = phone_task.run(FakeApi([look]), ARGS)
+    assert got["callId"] == "c1" and got["achieved"] is None
+    assert "get_call" in got["note"] and "not call again" in got["note"]
+
+
+@pytest.mark.parametrize("number", ["5511912345678", "+0123456789", "+55 11 91234-5678", "sip:a@b.com", "+1;+2"])
+def test_a_bad_number_asks_nothing_of_the_server(number):
+    api = FakeApi()
+    with pytest.raises(ValueError):
+        phone_task.run(api, {**ARGS, "number": number})
+    assert api.asked == []
+
+
+def test_two_numbers_need_a_choice():
+    api = FakeApi([ended()], numbers=[{"id": "n1"}, {"id": "n2"}])
+    with pytest.raises(ValueError, match="n1, n2"):
+        phone_task.run(api, ARGS)
+    assert phone_task.run(api, {**ARGS, "phoneNumberId": "n2"})["callId"] == "c1"
+
+
+@pytest.mark.parametrize("kwargs, says", [({"numbers": []}, "phone number"), ({"assistants": []}, "assistant")])
+def test_what_the_server_lacks_is_said(kwargs, says):
+    api = FakeApi(**{"numbers": [{"id": "n1"}], **kwargs})
+    with pytest.raises(ValueError, match=says):
+        phone_task.run(api, ARGS)
+    assert all(method == "GET" for method, _, _ in api.asked)
+
+
+def test_a_refused_voice_never_dials():
+    api = FakeApi(assistants=[{**BASE, "voice": {"provider": "deepgram", "voiceId": "thalia"}}])
+    with pytest.raises(ValueError):
+        phone_task.run(api, {**ARGS, "language": "pt"})
+    assert all(method == "GET" for method, _, _ in api.asked)
