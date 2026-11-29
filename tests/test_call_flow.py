@@ -568,6 +568,19 @@ def test_a_quiet_caller_hears_the_idle_message_then_the_call_ends(monkeypatch):
     assert said == [ASSISTANT["firstMessage"], "Still there?", "Still there?", "Goodbye."]
 
 
+@pytest.mark.parametrize("field, interruptible", [({"firstMessageInterruptionsEnabled": False}, False), ({}, True)])
+def test_a_greeting_can_be_one_the_caller_cannot_cut_off(monkeypatch, field, interruptible):
+    frames = []
+    client, store, params, said = _scripted_call(monkeypatch, (600, 1.0), frames=frames)
+    store.update("assistants", store.list("assistants")[0]["id"], field)
+    with client.websocket_connect("/ws/twilio") as ws:
+        _handshake(ws, params)
+        call = _wait_until_ended(store, params["callId"])
+    assert frames[0].interruptible is interruptible
+    assert call["endedReason"] == "silence-timed-out"  # the call goes on after the greeting
+    assert said == [ASSISTANT["firstMessage"]]
+
+
 def test_a_voicemail_gets_the_message_and_the_call_hangs_up(monkeypatch):
     frames = []
     client, store, params, said = _scripted_call(monkeypatch, (600, 30), frames=frames)

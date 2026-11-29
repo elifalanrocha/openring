@@ -965,8 +965,10 @@ async def run_call(
                 context.add_message({"role": "assistant", "content": plan.first_message})
                 live.said(plan.first_message)
                 greeting = TTSSpeakFrame(plan.first_message, append_to_context=False)
-                if plan.leave_message:  # the beep or noise on the line must not cut the message off
+                # A voicemail's beep or noise, or Vapi's firstMessageInterruptionsEnabled=false: it is heard whole.
+                if plan.leave_message or plan.assistant.get("firstMessageInterruptionsEnabled") is False:
                     greeting.interruptible = False
+                if plan.leave_message:
                     ended_reason = "voicemail"
                 await task.queue_frames([greeting, *([EndFrame()] if plan.leave_message else [])])
             elif opening(plan):
