@@ -2026,9 +2026,9 @@ async function viewTools() {
   const where = t => t.type === "transferCall" ? (t.destinations || []).map(d => d.number).join(", ") : t.type === "apiRequest" ? `${t.method || "POST"} ${t.url ? new URL(t.url, location.href).host : ""}` : t.server?.url ? new URL(t.server.url, location.href).host : "";
   const v = $("#view");
   v.innerHTML = `<section class="panel" style="margin-bottom:18px">${tools.length ? `<div class="scroll"><table class="table"><thead><tr><th>Tool</th><th class="hide-sm">Kind</th><th class="hide-sm">Goes to</th><th>Used by</th><th></th></tr></thead><tbody>
-    ${tools.map(t => `<tr><td><b>${esc(nameOf(t))}</b>${tools.filter(o => nameOf(o) === nameOf(t)).length > 1 ? ` <span class="muted">#${esc(String(t.id).slice(0, 4))}</span>` : ""}${t.function?.description ? `<div class="muted">${esc(t.function.description)}</div>` : ""}</td><td class="hide-sm">${esc(TOOL_LABEL[t.type] || t.type)}</td><td class="hide-sm muted">${esc(where(t) || "—")}</td><td>${usedBy(t).length ? esc(usedBy(t).join(", ")) : `<span class="muted">No assistant yet</span>`}</td><td class="num"><button class="btn ghost small quiet-danger" data-del="${esc(t.id)}">Delete</button></td></tr>`).join("")}
+    ${tools.map(t => `<tr><td><b>${esc(nameOf(t))}</b>${tools.filter(o => nameOf(o) === nameOf(t)).length > 1 ? ` <span class="muted">#${esc(String(t.id).slice(0, 4))}</span>` : ""}${t.function?.description ? `<div class="muted">${esc(t.function.description)}</div>` : ""}</td><td class="hide-sm">${esc(TOOL_LABEL[t.type] || t.type)}</td><td class="hide-sm muted">${esc(where(t) || "—")}</td><td>${usedBy(t).length ? esc(usedBy(t).join(", ")) : `<span class="muted">No assistant yet</span>`}</td><td class="num">${t.type !== "endCall" && TOOL_KINDS.some(k => k[0] === t.type) ? `<button class="btn ghost small" data-edit="${esc(t.id)}" aria-label="Edit ${esc(nameOf(t))}">Edit</button> ` : ""}<button class="btn ghost small quiet-danger" data-del="${esc(t.id)}">Delete</button></td></tr>`).join("")}
   </tbody></table></div>` : `<div class="empty">No tools yet. A tool lets an assistant do something during a call: look up an order on your server, transfer to a person, hang up. Make one below, then tick it in the assistant's Tools tab.</div>`}</section>
-  <section class="panel"><header><h2>New tool</h2></header><div class="body"><form id="toolForm">
+  <section class="panel"><header><h2 id="toolTitle">New tool</h2></header><div class="body"><form id="toolForm">
     <div class="field"><label for="tKind">What it does</label><select id="tKind">${TOOL_KINDS.map(([k, l]) => option(k, l, "function")).join("")}</select></div>
     <div class="field" data-for="function apiRequest mcp"><label for="tName">Name</label><p class="hint">What the model calls it: letters, digits, _ and -.</p><input id="tName" maxlength="64" placeholder="lookup_order" spellcheck="false" autocomplete="off"></div>
     <div class="field" data-for="function apiRequest"><label for="tDesc">When to use it</label><p class="hint">Written for the model: it decides from this.</p><input id="tDesc" maxlength="500" placeholder="Look up an order by its number"></div>
@@ -2039,7 +2039,7 @@ async function viewTools() {
     <div class="field" data-for="transferCall" hidden><label for="tNumber">Transfer to</label><input id="tNumber" type="tel" placeholder="+15551234567" autocomplete="off"></div>
     <div class="field" data-for="transferCall" hidden><label for="tSay">Say before transferring (optional)</label><input id="tSay" placeholder="One moment, I'll connect you."></div>
     <div class="error" id="toolErr" role="alert"></div>
-    <div class="row-actions"><span class="spacer"></span><button class="btn">${ICON.plus}Save tool</button></div>
+    <div class="row-actions"><span class="spacer"></span><button type="button" class="btn ghost" id="tCancel" hidden>Cancel</button><button class="btn">${ICON.plus}Save tool</button></div>
   </form></div></section>`;
   const paramRow = () => {
     const row = document.createElement("div"); row.className = "step field-row-b";
@@ -2050,6 +2050,7 @@ async function viewTools() {
     $("button", row).onclick = () => row.remove();
     return row;
   };
+  let editing = null;
   const showFor = () => { const kind = $("#tKind").value; v.querySelectorAll("[data-for]").forEach(el => { el.hidden = !el.dataset.for.split(" ").includes(kind); }); };
   $("#tKind").onchange = showFor; showFor();
   $("#tAddParam").onclick = () => { const r = paramRow(); $("#tParams").append(r); $(".p-name", r).focus(); };
@@ -2058,31 +2059,65 @@ async function viewTools() {
     try { await api("/tool/" + b.dataset.del, { method: "DELETE" }); } catch (err) { tell("Couldn't delete it", err.message); }
     viewTools();
   });
-  const schema = () => {
-    const rows = [...$("#tParams").children].map(r => [$(".p-name", r).value.trim(), $(".p-kind", r).value, $(".p-desc", r).value.trim()]);
-    if (rows.some(([n]) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(n))) throw new Error("Each value needs a name: letters, digits and _, not starting with a digit.");
-    return { type: "object", properties: Object.fromEntries(rows.map(([n, k, d]) => [n, { type: k, ...(d ? { description: d } : {}) }])), required: rows.map(r => r[0]) };
+  // What the form doesn't show (enum, nested fields, which values are optional) stays as it was saved.
+  const schema = old => {
+    const rows = [...$("#tParams").children].map(r => ({ name: $(".p-name", r).value.trim(), kind: $(".p-kind", r).value, about: $(".p-desc", r).value.trim(), was: r.was }));
+    if (rows.some(r => r.name !== r.was?.name && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(r.name))) throw new Error("Each value needs a name: letters, digits and _, not starting with a digit.");
+    return { ...old, type: "object", properties: Object.fromEntries(rows.map(r => [r.name, { ...r.was?.prop, type: r.kind || undefined, description: r.about || undefined }])), required: rows.filter(r => r.was?.required !== false).map(r => r.name) };
   };
+  const fillParams = params => Object.entries(params?.properties || {}).forEach(([name, prop]) => {
+    const row = paramRow(), type = typeof prop.type === "string" ? prop.type : "", kind = $(".p-kind", row);
+    if (![...kind.options].some(o => o.value === type)) kind.add(new Option(type || "As saved", type));
+    kind.value = type;
+    $(".p-name", row).value = name; $(".p-desc", row).value = prop.description || "";
+    row.was = { name, prop, required: (params.required || []).includes(name) };
+    $("#tParams").append(row);
+  });
+  const edit = t => {
+    editing = t;
+    $("#toolForm").reset(); $("#tParams").replaceChildren(); $("#toolErr").textContent = "";
+    $("#tKind").value = t.type; $("#tKind").disabled = true; showFor();
+    $("#tName").value = t.name || t.function?.name || "";
+    $("#tDesc").value = t.description || t.function?.description || "";
+    $("#tServer").value = t.server?.url || "";
+    $("#tAuth").value = t.server?.headers?.Authorization || "";
+    $("#tUrl").value = t.url || ""; $("#tMethod").value = t.method || "POST";
+    const to = (t.destinations || []).find(d => d.number);
+    $("#tNumber").value = to?.number || ""; $("#tSay").value = to?.message || "";
+    fillParams(t.type === "function" ? t.function?.parameters : t.body);
+    $("#toolTitle").textContent = "Edit " + nameOf(t); $("#tCancel").hidden = false;
+    $("#toolForm").scrollIntoView({ block: "nearest" }); $(t.type === "transferCall" ? "#tNumber" : "#tName").focus();
+  };
+  v.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => edit(tools.find(t => t.id === b.dataset.edit)));
+  $("#tCancel").onclick = () => viewTools();
   $("#toolForm").onsubmit = async e => {
     e.preventDefault();
-    const kind = $("#tKind").value, name = $("#tName").value.trim();
+    const kind = $("#tKind").value, name = $("#tName").value.trim(), old = editing || {};
+    const desc = $("#tDesc").value.trim(), url = $("#tServer").value.trim();
     try {
       let doc;
       if (kind === "function") {
-        if (!name || !$("#tServer").value.trim()) throw new Error("A function needs a name and the address of your server.");
-        doc = { type: "function", function: { name, description: $("#tDesc").value.trim(), parameters: schema() }, server: { url: $("#tServer").value.trim() } };
+        // A saved function may have no server of its own: it uses the assistant's.
+        const needsServer = !editing || old.server?.url;
+        if (!name || (needsServer && !url)) throw new Error("A function needs a name and the address of your server.");
+        doc = { type: "function", function: { ...old.function, name, description: desc, parameters: schema(old.function?.parameters) }, ...(url ? { server: { ...old.server, url } } : {}) };
       } else if (kind === "apiRequest") {
         if (!name || !$("#tUrl").value.trim()) throw new Error("A request needs a name and a URL.");
-        const body = schema();
-        doc = { type: "apiRequest", name, description: $("#tDesc").value.trim(), method: $("#tMethod").value, url: $("#tUrl").value.trim(), body };
+        const body = schema(old.body);
+        doc = { type: "apiRequest", name, description: desc, method: $("#tMethod").value, url: $("#tUrl").value.trim(), ...(editing && !old.body && !$("#tParams").children.length ? {} : { body }), ...(old.function ? { function: { ...old.function, name, description: desc } } : {}) };
       } else if (kind === "transferCall") {
-        if (!$("#tNumber").value.trim()) throw new Error("Say which number to transfer to.");
-        doc = { type: "transferCall", destinations: [{ type: "number", number: $("#tNumber").value.trim(), ...($("#tSay").value.trim() ? { message: $("#tSay").value.trim() } : {}) }] };
+        const number = $("#tNumber").value.trim();
+        if (!number) throw new Error("Say which number to transfer to.");
+        const rest = [...(old.destinations || [])], at = rest.findIndex(d => d.number);
+        const to = { ...rest[at], type: "number", number, message: $("#tSay").value.trim() || undefined };
+        if (at < 0) rest.unshift(to); else rest[at] = to;
+        doc = { type: "transferCall", destinations: rest };
       } else if (kind === "mcp") {
-        if (!$("#tServer").value.trim()) throw new Error("An MCP server needs its address.");
-        doc = { type: "mcp", ...(name ? { function: { name } } : {}), server: { url: $("#tServer").value.trim(), ...($("#tAuth").value.trim() ? { headers: { Authorization: $("#tAuth").value.trim() } } : {}) } };
+        if (!url) throw new Error("An MCP server needs its address.");
+        const headers = { ...old.server?.headers, Authorization: $("#tAuth").value.trim() || undefined };
+        doc = { type: "mcp", ...(name || old.function ? { function: { ...old.function, name: name || undefined } } : {}), server: { ...old.server, url, headers: Object.values(headers).some(Boolean) ? headers : undefined } };
       } else doc = { type: "endCall" };
-      await api("/tool", { method: "POST", body: JSON.stringify(doc) });
+      await api(editing ? "/tool/" + editing.id : "/tool", { method: editing ? "PATCH" : "POST", body: JSON.stringify(doc) });
       viewTools();
     } catch (err) { $("#toolErr").textContent = err.message; }
   };

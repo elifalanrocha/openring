@@ -550,3 +550,10 @@ def test_dashboard_forms_share_one_width_and_the_jump_box_reaches_every_page():
 def test_knowledge_file_picker_is_a_styled_button_not_the_browsers_own_text():
     html = (Path(__file__).parent.parent / "openring" / "static" / "index.html").read_text(encoding="utf-8")
     assert 'id="files" name="file" multiple hidden' in html and "No file chosen" in html
+
+
+def test_a_saved_tool_can_be_edited_without_losing_what_the_form_hides():
+    assert 'data-edit="${esc(t.id)}"' in PAGE and 'method: editing ? "PATCH" : "POST"' in PAGE
+    # Each nested object is built on the saved one, because PATCH replaces top-level keys whole.
+    for kept in ("...old.function", "...old.server", "...rest[at]", "...old.server?.headers", "...r.was?.prop"):
+        assert kept in PAGE

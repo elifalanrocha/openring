@@ -6,6 +6,11 @@ All notable changes to OpenRing are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Edit a saved tool from its row on the Tools page. What the form doesn't show (a value's allowed options, extra
+  headers, other transfer destinations) is kept.
+
 ## [0.1.8] - 2026-11-19
 
 ### Changed
