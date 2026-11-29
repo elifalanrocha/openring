@@ -53,9 +53,42 @@ place a call through your OpenRing and read the transcript. It calls the running
 claude mcp add openring -- npx openring mcp
 ```
 
-Tools: `list_assistants`, `list_phone_numbers`, `place_call` (`phoneNumberId`, `number`, and optionally `assistantId`, the
+#### `phone_task`: ask for a call, get the outcome (beta)
+
+"Call the restaurant and book a table for two at 8 pm, in my name." One tool does it, with no assistant to set up and no
+prompt to edit.
+
+| Input | |
+|---|---|
+| `number` | required: one number with its country code, digits only (`+5511912345678`) |
+| `task` | required: what to get done, with every detail the call needs (up to 2000 characters) |
+| `onBehalfOf` | required: whose call it is; the person called hears this name |
+| `language` | `en` (default), `pt` or `es` |
+| `phoneNumberId` | only when the server has more than one number |
+
+It waits up to 4 minutes and returns `callId`, `status`, `endedReason`, `achieved`, `answer`, `durationSeconds`, `cost`
+and `transcript`. `achieved` is `true` or `false` only when the person called said something and the analysis of the
+call gave a verdict; otherwise it is `null`. It is a model's reading of the transcript, so check what matters. With no
+outcome in time, the result says to use `get_call` instead of calling again. Some MCP clients stop a tool that takes
+long; `get_call` still has the outcome.
+
+The call uses an assistant made for it alone. It borrows the transcriber, model and voice of the number's assistant (or
+of your first one) and nothing else: no prompt, tool, webhook or file. For a language that assistant doesn't speak, a
+Kokoro voice switches to one that does; 11labs and OpenAI voices stay; any other voice is refused before dialing.
+
+Built-in limits: the greeting says it is an AI assistant calling for `onBehalfOf` and can't be cut off; the call lasts
+3 minutes at most; the model is told to do only the task, invent nothing and never give payment details (instructions
+to a model, which it can fail to follow). These limits belong to this tool: whoever holds your API key can place any
+call through `POST /call`. You are responsible for who you call and for the law where you and they are.
+
+It needs a running server, a phone number that can call out and your provider keys. Tested only against a pretend
+Twilio, never on a real call. A voicemail that answers is not detected.
+
+#### Other tools
+
+`list_assistants`, `list_phone_numbers`, `place_call` (`phoneNumberId`, `number`, and optionally `assistantId`, the
 person's `name` and a `context` the assistant gets as `{{context}}`), `get_call` (status, ended reason, duration, cost and
-transcript) and `list_calls`. `place_call` rings a real person and costs money; its description tells the agent to
+transcript; for a `phone_task` call, `achieved` and `answer` too) and `list_calls`. `place_call` rings a real person and costs money; its description tells the agent to
 confirm with you first.
 
 ### Callers that are AI agents

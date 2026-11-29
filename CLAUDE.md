@@ -182,6 +182,11 @@ docs are in English. See CONTRIBUTING.md for setup and rules.
   calls `mcpclient.expand` per squad member before registering tools: each server tool becomes an internal `mcpTool`
   (function name sanitized, original in `mcpName`); an unreachable server costs its tools, not the call. Errors never carry
   the URL or headers. `register_tools` skips an unexpanded `mcp`. Tests: `tests/test_mcp_tool.py`.
+- `openring/phone_task.py` (MCP tool `phone_task` in `openring/mcp.py`): an agent gives a number, a task and a name;
+  `assistant_for` builds a transient assistant for `POST /call` that copies only the base assistant's transcriber, model
+  and voice (an allow-list, `COPIED`), discloses the AI in an uninterruptible greeting and judges the outcome with
+  `analysisPlan.structuredDataPlan`. `result` gives `achieved` only with a real boolean and something the person said.
+  Tests: `tests/test_phone_task.py`.
 - `openring/importer.py` + `POST /import {baseUrl, apiKey}`: copies tools, assistants and Twilio numbers from
   any Vapi-compatible API (pages back with `createdAtLt`), drops source-owned fields and secrets, remaps
   `model.toolIds`, marks docs with `importedFrom` so a re-import updates them; swaps what can't work here so the copy takes

@@ -63,6 +63,19 @@ The dashboard opens at http://localhost:8000. From there:
 Settings live in `~/.openring/.env`, created on the first run with a generated API key for apps that call
 the API (it's under **Settings**). The free Kokoro voice downloads itself on the first start (about 120 MB).
 
+## 📞 Give your AI agent a phone (beta)
+
+Any [MCP](https://modelcontextprotocol.io) client (Claude Code, Cursor) can ask for a real call and get the outcome
+back: *"Call this restaurant and book a table for two at 8 pm, in my name."*
+
+```bash
+claude mcp add openring -- npx openring mcp
+```
+
+The voice says it is an AI, the call lasts 3 minutes at most, and your keys and your phone line do the work. You need a
+running OpenRing with a number that can call out. **Beta:** tested only against a pretend Twilio, not yet on a real
+call, and `phone_task` ships in the next release. [Details and limits](docs/api.md#phone-calls-for-ai-agents-mcp).
+
 ## 🧭 How it works
 
 ```mermaid

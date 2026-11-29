@@ -8,6 +8,11 @@ All notable changes to OpenRing are listed here. The format follows
 
 ### Added
 
+- `phone_task` in `openring mcp` (beta, tested only against a pretend Twilio): an AI agent asks for one call with a task
+  ("book a table for two at 8 pm") and gets back `achieved`, `answer` and the transcript. The voice says it is an AI,
+  the call lasts 3 minutes at most, and nothing but the voice stack of your assistant is used. `get_call` now returns
+  `achieved` and `answer` too.
+- `firstMessageInterruptionsEnabled: false` on an assistant keeps its greeting from being cut off.
 - Edit a saved tool from its row on the Tools page. What the form doesn't show (a value's allowed options, extra
   headers, other transfer destinations) is kept.
 
