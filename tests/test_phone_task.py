@@ -2,6 +2,7 @@
 
 import json
 
+import httpx
 import pytest
 
 from openring import analysis, phone_task, providers
@@ -116,6 +117,8 @@ def ended(achieved=True, messages=SPOKE, **more):
 @pytest.fixture(autouse=True)
 def no_pause(monkeypatch):
     monkeypatch.setattr(phone_task, "POLL_SECONDS", 0, raising=False)
+    monkeypatch.setattr(phone_task, "_placed", {}, raising=False)
+    monkeypatch.setattr(phone_task, "REPEAT_SECONDS", 600, raising=False)
 
 
 def test_it_waits_for_the_analysis_and_reports():
@@ -189,3 +192,68 @@ def test_a_refused_voice_never_dials():
     with pytest.raises(ValueError):
         phone_task.run(api, {**ARGS, "language": "pt"})
     assert all(method == "GET" for method, _, _ in api.asked)
+
+
+@pytest.mark.parametrize("transcriber, voice, language", [
+    ({"language": "multi"}, {"provider": "deepgram", "voiceId": "thalia"}, "en"),  # the dashboard's default
+    ({}, {"provider": "cartesia", "voiceId": "v"}, "en"),
+    ({"language": "multi"}, {"provider": "cartesia", "voiceId": "v", "language": "pt-BR"}, "pt"),
+])
+def test_the_voices_language_is_read_where_the_dashboard_puts_it(transcriber, voice, language):
+    base = {**BASE, "transcriber": {"provider": "deepgram", **transcriber}, "voice": voice}
+    assert build(base, language=language)["voice"]["voiceId"] == voice["voiceId"]
+
+
+def test_a_voice_of_unknown_language_is_not_trusted_with_another():
+    base = {**BASE, "transcriber": {"language": "multi"}, "voice": {"provider": "cartesia", "voiceId": "v"}}
+    with pytest.raises(ValueError, match="Kokoro, 11labs or openai"):
+        build(base, language="pt")
+
+
+@pytest.mark.parametrize("voice_id, language, kept", [("am_adam", "en", True), ("bf_emma", "en", True),
+                                                      ("pf_dora", "en", False), ("pm_alex", "pt", True)])
+def test_a_kokoro_voice_is_kept_only_for_its_own_language(voice_id, language, kept):
+    base = {**BASE, "transcriber": {"language": "multi"}, "voice": {"provider": "kokoro", "voiceId": voice_id}}
+    assert (build(base, language=language)["voice"]["voiceId"] == voice_id) is kept
+
+
+@pytest.mark.parametrize("model, says", [
+    ({"provider": "openai", "model": "gpt-realtime"}, "speech-to-speech"),
+    ({"provider": "custom-llm", "model": "m", "url": "https://x.example.com/v1", "apiKey": "k"}, "apiKey"),
+])
+def test_a_model_that_would_fail_the_person_called_is_refused(model, says):
+    with pytest.raises(ValueError, match=says):
+        build({**BASE, "model": model})
+
+
+def posts(api):
+    return sum(method == "POST" for method, _, _ in api.asked)
+
+
+@pytest.mark.parametrize("look", [{"status": "in-progress"}, None])
+def test_asking_again_for_the_same_call_does_not_ring_twice(monkeypatch, look):
+    monkeypatch.setattr(phone_task, "WAIT_SECONDS", 0)
+    api = FakeApi([look or ended()])
+    first, again = phone_task.run(api, ARGS), phone_task.run(api, ARGS)
+    assert posts(api) == 1 and again["callId"] == first["callId"] and "not placed again" in again["note"]
+
+
+def test_another_task_or_a_later_ask_is_a_new_call(monkeypatch):
+    api = FakeApi([ended()])
+    phone_task.run(api, ARGS)
+    phone_task.run(api, {**ARGS, "task": "Ask for the opening hours"})
+    assert posts(api) == 2
+    monkeypatch.setattr(phone_task, "REPEAT_SECONDS", 0)
+    phone_task.run(api, ARGS)
+    assert posts(api) == 3
+
+
+def test_a_lost_answer_to_the_dial_warns_before_any_retry():
+    class Timeout(FakeApi):
+        def call(self, method, path, body=None):
+            if method == "POST":
+                raise httpx.ReadTimeout("slow")
+            return super().call(method, path, body)
+
+    with pytest.raises(ValueError, match="may have been placed.*list_calls"):
+        phone_task.run(Timeout(), ARGS)

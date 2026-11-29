@@ -14,11 +14,15 @@ from typing import Any
 
 import httpx
 
+from .providers import realtime_of
+
 MAX_CALL_SECONDS = 180
 WAIT_SECONDS = 240  # ringing, the longest call and its analysis
 POLL_SECONDS = 3.0
 ANALYSIS_SECONDS = 30  # how long an ended call may still be without its analysis
+REPEAT_SECONDS = 600  # the same number and task asked again this soon is a retry, not a new call
 NUMBER = re.compile(r"\+[1-9]\d{7,14}")
+_placed: dict[tuple[str, str], tuple[str, float]] = {}  # (number, task) -> (callId, when), this process only
 MAX_TASK, MAX_NAME = 2000, 80
 LANGUAGES = {"en": "English", "pt": "Brazilian Portuguese", "es": "Spanish"}
 GREETINGS = {
@@ -27,6 +31,7 @@ GREETINGS = {
     "es": "Hola, soy un asistente de inteligencia artificial y llamo de parte de {name}.",
 }
 KOKORO_VOICES = {"en": "af_heart", "pt": "pf_dora", "es": "ef_dora"}
+KOKORO_PREFIXES = {"en": ("a", "b"), "pt": ("p",), "es": ("e",)}  # a Kokoro voice id starts with its language
 MULTILINGUAL = {"11labs", "elevenlabs", "openai"}
 COPIED = {
     "transcriber": ("provider", "model", "routeId"),
@@ -69,14 +74,17 @@ def _one_line(text: str) -> str:
 
 
 def _voice(base: dict[str, Any], voice: dict[str, Any], language: str) -> dict[str, Any]:
-    spoken = str((base.get("transcriber") or {}).get("language") or "en")[:2]
+    # Where the language is set, as a call reads it: the voice's, else the transcriber's. "multi" names none.
+    said = str((base.get("voice") or {}).get("language") or (base.get("transcriber") or {}).get("language") or "")
+    spoken = "" if said == "multi" else said[:2].lower()
     provider = voice.get("provider") or ("" if voice.get("routeId") else "kokoro")
     if provider == "kokoro":
-        if spoken != language or not voice.get("voiceId"):
+        if not str(voice.get("voiceId") or "").startswith(KOKORO_PREFIXES[language]):
             voice["voiceId"] = KOKORO_VOICES[language]
         return {**voice, "provider": "kokoro", "language": "pt-BR" if language == "pt" else language}
-    if spoken != language and provider not in MULTILINGUAL:
-        raise ValueError(f"the assistant's voice speaks {spoken}, not {language}: "
+    # With no language set, a voice is taken to speak English (the default), and nothing else.
+    if provider not in MULTILINGUAL and (spoken or "en") != language:
+        raise ValueError(f"the assistant's voice isn't set to speak {language}: "
                          "use an assistant with a Kokoro, 11labs or openai voice")
     return {**voice, "language": language}
 
@@ -91,6 +99,12 @@ def assistant_for(base: dict[str, Any], task: str, on_behalf_of: str, language: 
     if language not in LANGUAGES:
         raise ValueError(f"language is one of {', '.join(LANGUAGES)}")
     stack = {layer: {k: v for k, v in (base.get(layer) or {}).items() if k in keys} for layer, keys in COPIED.items()}
+    model = base.get("model") or {}
+    if realtime_of(str(model.get("provider") or ""), model.get("model")):
+        raise ValueError("a speech-to-speech model can't promise the greeting that says it is an AI: "
+                         "use an assistant with a text model")
+    if model.get("apiKey"):  # it would be saved in the call record; without it the model fails mid-call
+        raise ValueError("phone_task doesn't take a model with its own apiKey: use another assistant")
     prompt = INSTRUCTIONS.format(name=name, language=LANGUAGES[language], task=task)
     return {
         "name": "phone_task",
@@ -164,6 +178,11 @@ def run(api: Any, args: dict[str, Any]) -> dict[str, Any]:
     number = str(args["number"]).strip()
     if not NUMBER.fullmatch(number):
         raise ValueError("number is one phone number with its country code, digits only, e.g. +5511912345678")
+    asked = (number, " ".join(str(args["task"]).split()))
+    if (placed := _placed.get(asked)) and time.monotonic() - placed[1] < REPEAT_SECONDS:
+        # A client that gave up waiting asks again: report that call, don't ring the person twice.
+        return {**_wait(api, placed[0]), "note": "this number was just called with this task, so it was not placed "
+                "again: this is that call. To call again, change the task or wait 10 minutes"}
     line = _line(api, str(args.get("phoneNumberId") or ""))
     if line.get("assistantId"):
         base = api.call("GET", f"/assistant/{line['assistantId']}")
@@ -173,7 +192,12 @@ def run(api: Any, args: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("this OpenRing server has no assistant to borrow a voice from: create one first")
         base = saved[0]
     assistant = assistant_for(base, str(args["task"]), str(args["onBehalfOf"]), str(args.get("language") or "en"))
-    call = api.call("POST", "/call", {"phoneNumberId": line["id"], "customer": {"number": number},
-                                      "assistant": assistant})
+    try:
+        call = api.call("POST", "/call", {"phoneNumberId": line["id"], "customer": {"number": number},
+                                          "assistant": assistant})
+    except httpx.HTTPError as exc:
+        raise ValueError(f"no answer to the dial ({exc.__class__.__name__}): the call may have been placed. "
+                         "Check list_calls before trying again") from exc
+    _placed[asked] = (call["id"], time.monotonic())
     # shortcut: serve() is one thread, so pings wait while this does; thread it if a client drops the server.
     return _wait(api, call["id"])

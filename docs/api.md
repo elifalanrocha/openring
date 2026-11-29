@@ -74,7 +74,10 @@ long; `get_call` still has the outcome.
 
 The call uses an assistant made for it alone. It borrows the transcriber, model and voice of the number's assistant (or
 of your first one) and nothing else: no prompt, tool, webhook or file. For a language that assistant doesn't speak, a
-Kokoro voice switches to one that does; 11labs and OpenAI voices stay; any other voice is refused before dialing.
+Kokoro voice switches to one that does; 11labs and OpenAI voices stay; any other voice is refused before dialing (with no
+language set, a voice is taken to speak English). A speech-to-speech model, or a model with its own `apiKey`, is refused
+too. Asking again for the same number and task within 10 minutes reports the first call instead of ringing again, as
+long as the MCP server keeps running.
 
 Built-in limits: the greeting says it is an AI assistant calling for `onBehalfOf` and can't be cut off; the call lasts
 3 minutes at most; the model is told to do only the task, invent nothing and never give payment details (instructions
