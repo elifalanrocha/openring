@@ -80,3 +80,33 @@ def test_a_call_runs_with_no_transcriber_or_voice(monkeypatch, quiet_providers):
     call = _wait_until_ended(store, params["callId"])
     assert built and built[0].realtime == "openai"
     assert call["status"] == "ended" and not call["endedReason"].startswith("pipeline-error"), call["endedReason"]
+
+
+GEMINI = {**REALTIME, "model": {"provider": "google", "model": "gemini-3.8-live",
+                                "messages": [{"role": "system", "content": "You are a receptionist."}]},
+          "voice": {"provider": "kokoro"}}
+
+
+def test_which_google_models_are_gemini_live():
+    assert realtime_of("google", "gemini-3.8-live") == "google"
+    assert realtime_of("google", "models/gemini-2.5-flash-native-audio-preview") == "google"
+    assert realtime_of("google", "gemini-2.5-flash") is None and realtime_of("groq", "gemini-3.8-live") is None
+
+
+def test_gemini_live_needs_only_googles_key_and_uses_its_own_voice(monkeypatch):
+    for k in ("DEEPGRAM_API_KEY", "ELEVENLABS_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("GOOGLE_API_KEY", "g-test")
+    plan = resolve_plan(GEMINI)
+    assert (plan.realtime, plan.realtime_voice) == ("google", "Charon") and "Charon" in " ".join(plan.warnings)
+    monkeypatch.delenv("GOOGLE_API_KEY")
+    with pytest.raises(ProviderError):
+        resolve_plan(GEMINI)
+
+
+def test_the_service_is_gemini_live(monkeypatch):
+    pytest.importorskip("pipecat.services.google.gemini_live.llm")
+    monkeypatch.setenv("GOOGLE_API_KEY", "g-test")
+    stt, llm, tts = build_services(resolve_plan(GEMINI))
+    assert stt is None and tts is None and type(llm).__name__ == "GeminiLiveLLMService"
+    assert llm._settings.model == "models/gemini-3.8-live" and llm._settings.voice == "Charon"

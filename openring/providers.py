@@ -608,14 +608,18 @@ def stt_words(transcriber: dict[str, Any], provider: str, model: str | None) -> 
 
 
 # Models that listen and speak themselves, by provider (Vapi names them the same way).
-REALTIME_MODELS = {"openai": ("gpt-realtime", "gpt-4o-realtime", "gpt-4o-mini-realtime")}
-REALTIME_VOICE = {"openai": "marin"}
+REALTIME_MODELS = {"openai": ("gpt-realtime", "gpt-4o-realtime", "gpt-4o-mini-realtime"),
+                   "google": ("gemini-live", "gemini-2.5-flash-native-audio", "gemini-2.5-flash-live",
+                              "gemini-2.0-flash-live", "gemini-3")}
+REALTIME_VOICE = {"openai": "marin", "google": "Charon"}
 
 
 def realtime_of(provider: str, model: str | None) -> str | None:
     """The speech-to-speech family of a model, or None for a text model."""
     prefixes = REALTIME_MODELS.get(provider) or ()
-    return provider if any(str(model or "").startswith(p) for p in prefixes) else None
+    name = str(model or "").removeprefix("models/")
+    live = any(p in name for p in ("live", "native-audio", "realtime"))  # Google's gemini-3* text models aren't Live
+    return provider if live and any(name.startswith(p) for p in prefixes) else None
 
 
 def resolve_plan(assistant: dict[str, Any], *, check_keys: bool = True, with_fallbacks: bool = True) -> StackPlan:
@@ -1029,7 +1033,17 @@ def label(layer: str, plan: StackPlan) -> str:
 
 
 def _build_realtime(plan: StackPlan) -> Any:
-    """OpenAI Realtime: audio in, audio out, with the assistant's system prompt and tools from the call's context."""
+    """OpenAI Realtime or Gemini Live: audio in, audio out; the system prompt and tools come from the call context."""
+    if plan.realtime == "google":
+        try:
+            from pipecat.services.google.gemini_live.llm import GeminiLiveLLMService
+        except ImportError as exc:
+            raise ProviderError("Gemini Live needs pipecat-ai[google]: pip install 'pipecat-ai[google]'") from exc
+        return GeminiLiveLLMService(
+            api_key=os.environ.get(plan.llm_api_key_env or "GOOGLE_API_KEY", ""),
+            settings=GeminiLiveLLMService.Settings(model=f"models/{plan.llm_model.removeprefix('models/')}",
+                                                   voice=plan.realtime_voice),
+        )
     try:
         from pipecat.services.openai.realtime import events
         from pipecat.services.openai.realtime.llm import OpenAIRealtimeLLMService
