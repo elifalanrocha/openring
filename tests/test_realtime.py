@@ -105,7 +105,7 @@ def test_gemini_live_needs_only_googles_key_and_uses_its_own_voice(monkeypatch):
 
 
 def test_the_service_is_gemini_live(monkeypatch):
-    pytest.importorskip("pipecat.services.google.gemini_live.llm")
+    pytest.importorskip("google.genai")
     monkeypatch.setenv("GOOGLE_API_KEY", "g-test")
     stt, llm, tts = build_services(resolve_plan(GEMINI))
     assert stt is None and tts is None and type(llm).__name__ == "GeminiLiveLLMService"
