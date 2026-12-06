@@ -41,10 +41,13 @@ def per_million(value: object) -> float | None:
 def main() -> None:
     llm: dict[str, dict[str, list[float]]] = {}
     for key, entry in fetch(LITELLM).items():
-        if not isinstance(entry, dict) or entry.get("mode") != "chat":
+        if not isinstance(entry, dict) or entry.get("mode") not in ("chat", "realtime"):
             continue
         provider = PROVIDERS.get(str(entry.get("litellm_provider")))
-        prices = [per_million(entry.get("input_cost_per_token")), per_million(entry.get("output_cost_per_token"))]
+        # A speech-to-speech model hears and speaks: Pipecat counts its tokens together, nearly all of them audio.
+        audio = "_audio" if entry.get("mode") == "realtime" else ""
+        prices = [per_million(entry.get(f"input_cost_per{audio}_token")),
+                  per_million(entry.get(f"output_cost_per{audio}_token"))]
         if provider and None not in prices:
             model = key.removeprefix(str(entry["litellm_provider"]) + "/")
             llm.setdefault(provider, {})[model] = prices

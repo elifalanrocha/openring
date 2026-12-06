@@ -130,7 +130,7 @@ docs are in English. See CONTRIBUTING.md for setup and rules.
   key in the message; nothing retried. Dashboard: Settings > Alerts, and Home's `attention()` panel.
 - `openring/prices.py`: list prices. Models from `llm_prices.json` (regenerate with `scripts/update_prices.py`:
   LiteLLM + OpenRouter), STT per minute and TTS per 1M characters hand-kept in `STT`/`TTS`, user overrides in
-  `~/.openring/prices.json`; unknown is None, never guessed. `bot.Usage` keeps usage per Pipecat processor and
+  `~/.openring/prices.json`; unknown is None, never guessed. Speech-to-speech models (`realtime`/`live` entries) are priced at their audio-token rates (Pipecat counts text and audio tokens together, so a little high). `bot.Usage` keeps usage per Pipecat processor and
   prices it per service (`service.openring_price`, set by `providers._labeled`) into `cost` and
   `costBreakdown.{llm,stt,tts,total,unpriced}`; `GET /prices`; "cheapest" routes rank by `prices.blended`.
 - Groq's catalog changed in 2026: Llama 3.x is gone; use `openai/gpt-oss-20b` (fast) or

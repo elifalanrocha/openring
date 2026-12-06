@@ -158,3 +158,15 @@ def test_a_calls_line_cost_follows_its_number_and_direction():
     assert line_cost({"type": "webCall"}, 61, store) is None  # a browser call has no line
     trunk = store.create("phone_numbers", {"provider": "byo-phone-number", "number": "+16205665371"})
     assert line_cost({"type": "inboundPhoneCall", "phoneNumberId": trunk["id"]}, 30, store) == (None, "sip")
+
+
+def test_a_speech_to_speech_model_is_priced_by_its_audio_tokens():
+    from pipecat.metrics.metrics import LLMTokenUsage, LLMUsageMetricsData
+
+    assert prices.llm("openai", "gpt-realtime") == (32.0, 64.0)  # audio rates, not the text ones
+    assert prices.llm("google", "gemini-3.8-live") == (3.0, 12.0)
+    usage = Usage()
+    usage.add([LLMUsageMetricsData(processor="llm#1", value=LLMTokenUsage(
+        prompt_tokens=10_000, completion_tokens=2_000, total_tokens=12_000))])
+    cost = usage.cost_breakdown([Service("llm#1", "model", "openai", "gpt-realtime")])
+    assert cost["llm"] == pytest.approx((10_000 * 32 + 2_000 * 64) / 1e6) and "unpriced" not in cost
