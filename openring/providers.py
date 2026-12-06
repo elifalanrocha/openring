@@ -740,8 +740,8 @@ def resolve_plan(assistant: dict[str, Any], *, check_keys: bool = True, with_fal
                                  f"voice.provider to {realtime} to choose one")
         if any(fallback_layers(assistant).values()):
             plan.warnings.append("fallbacks don't apply to a speech-to-speech model yet")
-        if plan.idle_messages or assistant.get("endCallMessage") or assistant.get("voicemailMessage"):
-            plan.warnings.append("idle, end-call and voicemail messages aren't spoken by a speech-to-speech model")
+        if assistant.get("voicemailMessage"):
+            plan.warnings.append("voicemail messages aren't spoken by a speech-to-speech model")
         return plan
     if multilingual and plan.tts_provider not in MULTILINGUAL_VOICES:
         plan.warnings.append(f"the {plan.tts_provider} voice speaks one language; to follow callers in several "

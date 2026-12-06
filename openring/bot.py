@@ -614,6 +614,10 @@ async def run_call(
 
         async def speak(text: str) -> None:
             live.said(text)
+            if plan.realtime:  # no voice layer: the model itself says it
+                context.add_message({"role": "system", "content": f"Say exactly: {text}"})
+                await task.queue_frames([LLMRunFrame()])
+                return
             await task.queue_frames([TTSSpeakFrame(text, append_to_context=False)])
 
         async def end_call() -> None:
@@ -933,6 +937,8 @@ async def run_call(
                 logger.info("call {} ending: {}", call_id, reason)
                 if who["plan"].end_call_message:
                     await speak(who["plan"].end_call_message)
+                    if plan.realtime:  # nothing queues behind a model's answer: wait for it to finish
+                        await wait_until_quiet(True)
                 await task.queue_frames([EndFrame()])  # after whatever is still being said
             await asyncio.sleep(END_GRACE_SECONDS)
             logger.warning("call {}: not finished {} s after {}; cutting it off", call_id, END_GRACE_SECONDS, reason)
@@ -945,7 +951,10 @@ async def run_call(
             async def _on_idle(_aggregator):
                 if idle["spoken"] < plan.idle_max_spoken:
                     idle["spoken"] += 1
-                    await task.queue_frames([TTSSpeakFrame(random.choice(plan.idle_messages))])
+                    if plan.realtime:
+                        await speak(random.choice(plan.idle_messages))
+                    else:
+                        await task.queue_frames([TTSSpeakFrame(random.choice(plan.idle_messages))])
 
         @transport.event_handler("on_client_connected")
         async def _on_connected(_transport, _client):

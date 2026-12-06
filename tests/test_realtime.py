@@ -36,7 +36,7 @@ def test_a_voice_from_another_provider_falls_back_to_the_models_own():
                          "model": {**REALTIME["model"], "fallbackModels": ["gpt-4.1-mini"]}}, check_keys=False)
     assert plan.realtime_voice == "marin"
     text = " ".join(plan.warnings)
-    assert "marin" in text and "fallbacks" in text and "end-call" in text
+    assert "marin" in text and "fallbacks" in text and "end-call" not in text
     assert plan.fallbacks == {}
 
 
@@ -110,3 +110,25 @@ def test_the_service_is_gemini_live(monkeypatch):
     stt, llm, tts = build_services(resolve_plan(GEMINI))
     assert stt is None and tts is None and type(llm).__name__ == "GeminiLiveLLMService"
     assert llm._settings.model == "models/gemini-3.8-live" and llm._settings.voice == "Charon"
+
+
+def test_a_speech_to_speech_call_still_ends_at_its_limit_with_an_end_message(monkeypatch, quiet_providers):
+    """The end message is asked of the model (no voice layer to speak it), and the call ends once it is quiet."""
+    from openring import bot
+
+    from test_api import AUTH
+    from test_call_flow import _answered_call, _handshake, _pipeline_started, _wait_until_ended
+
+    real = bot.CallLimits
+    monkeypatch.setattr(bot, "CallLimits", lambda _duration, _silence, now: real(1.0, 0, now))
+    monkeypatch.setattr(bot, "build_services", lambda plan: (None, quiet_providers("model"), None))
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    sent = _pipeline_started(monkeypatch)
+    client, store, params = _answered_call(monkeypatch)
+    assistant = store.list("assistants")[0]
+    assert client.patch(f"/assistant/{assistant['id']}", headers=AUTH, json={
+        "model": REALTIME["model"], "voice": REALTIME["voice"], "endCallMessage": "Goodbye now"}).status_code == 200
+    with client.websocket_connect("/ws/twilio") as ws:
+        _handshake(ws, params)
+        call = _wait_until_ended(store, params["callId"])
+    assert call["endedReason"] == "exceeded-max-duration" and sent
