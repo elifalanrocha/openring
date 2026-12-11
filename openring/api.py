@@ -24,6 +24,7 @@ from . import (
     __version__,
     alerts,
     analysis,
+    analytics,
     announcements,
     auth,
     campaigns,
@@ -816,6 +817,14 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
         if assistantId:
             calls = [c for c in calls if c.get("assistantId") == assistantId]
         return stats.summarize(calls, days or None)
+
+    @app.post("/analytics", dependencies=auth_deps)
+    def call_analytics(body: dict[str, Any]) -> list[dict[str, Any]]:
+        """Vapi's analytics queries over the call records (analytics.py)."""
+        try:
+            return analytics.run(store.list("calls", limit=100_000), body)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
 
     @app.post("/assistant/draft", dependencies=auth_deps)
     async def draft_assistant(body: dict[str, Any]) -> dict[str, Any]:
