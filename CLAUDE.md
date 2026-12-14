@@ -27,6 +27,8 @@ docs are in English. See CONTRIBUTING.md for setup and rules.
   `GET /providers/{id}/balance` (session) reads what's left on accounts that report it (`keys.BALANCES`).
 - `openring/analytics.py` + `POST /analytics`: Vapi's queries over the call records (`call` table; count/sum/avg/min/max,
   `groupBy`, `timeRange` with `step` and timezone; minutes for durations). What it can't answer is a 400, never a guess.
+- `openring/chats.py` + `/chat` (collection `chats`): Vapi's text chat, one turn per request with the plan's model;
+  `previousChatId` carries the history (`messages`). No tools, squads, streaming or sessions yet (400).
 - `openring/bot.py` one live call: `run_call(transport, sample_rate=...)` runs Pipecat's pipeline
   transport -> STT -> LLM -> TTS; `twilio_transport` (8 kHz) and `web_transport` (WebRTC) build the
   transport. First message, end-call phrases, saves transcript and per-turn latency

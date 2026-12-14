@@ -28,6 +28,7 @@ from . import (
     announcements,
     auth,
     campaigns,
+    chats,
     drafts,
     evals,
     genesys,
@@ -1948,6 +1949,56 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
         doc = _get_or_404("evals", eval_id)
         store.delete("evals", eval_id)
         return doc
+
+    @app.post("/chat", status_code=201, dependencies=auth_deps)
+    async def create_chat(body: dict[str, Any]) -> dict[str, Any]:
+        """Vapi's chat: one text turn with an assistant (chats.py)."""
+        try:
+            said = chats.check_input(body)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        previous = _get_or_404("chats", str(body["previousChatId"])) if body.get("previousChatId") else None
+        assistant_id = body.get("assistantId") or (previous or {}).get("assistantId")
+        assistant = body.get("assistant") or (_get_or_404("assistants", str(assistant_id)) if assistant_id else None)
+        extra = body.get("assistantOverrides")
+        if not isinstance(assistant, dict) or (extra is not None and not isinstance(extra, dict)):
+            raise HTTPException(status_code=400, detail="give an assistantId or an assistant object")
+        try:
+            plan = _plan(overrides.apply(assistant, extra), check_keys=False)  # text: no transcriber, no voice
+            history = list((previous or {}).get("messages") or [])
+            greeting = plan.assistant.get("firstMessage")
+            mode = plan.assistant.get("firstMessageMode") or "assistant-speaks-first"
+            if previous is None and greeting and mode == "assistant-speaks-first":
+                history.append({"role": "assistant", "content": greeting})
+            history += said
+            text, cost = await chats.reply(plan, history)
+        except (ProviderError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        except httpx.HTTPError as exc:  # never the address or the key
+            raise HTTPException(status_code=502, detail=f"the model couldn't answer ({type(exc).__name__})") from None
+        output = [{"role": "assistant", "content": text}]
+        kept = {"name": body.get("name"), "assistantId": None if body.get("assistant") else assistant_id,
+                "previousChatId": body.get("previousChatId"), "cost": cost}
+        return store.create("chats", {"input": body["input"], "output": output, "messages": [*history, *output],
+                                      **{k: v for k, v in kept.items() if v is not None}})
+
+    @app.get("/chat", dependencies=auth_deps)
+    def list_chats(limit: int = 100, assistantId: str | None = None) -> dict[str, Any]:  # noqa: N803
+        """Paginated like Vapi's: `{results, metadata}`."""
+        found = [c for c in store.list("chats", limit=10_000)
+                 if not assistantId or c.get("assistantId") == assistantId]
+        results = found[:max(limit, 0)]
+        meta = {"itemsPerPage": len(results), "totalItems": len(found), "currentPage": 1}
+        return {"results": results, "metadata": meta}
+
+    @app.get("/chat/{chat_id}", dependencies=auth_deps)
+    def get_chat(chat_id: str) -> dict[str, Any]:
+        return _get_or_404("chats", chat_id)
+
+    @app.delete("/chat/{chat_id}", dependencies=auth_deps)
+    def delete_chat(chat_id: str) -> dict[str, Any]:
+        _get_or_404("chats", chat_id)
+        return store.delete("chats", chat_id)
 
     @app.post("/eval/run", status_code=201, dependencies=auth_deps)
     async def run_eval(body: dict[str, Any]) -> dict[str, Any]:

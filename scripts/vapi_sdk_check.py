@@ -8,6 +8,7 @@ JSON is what a Vapi client expects. It creates an assistant, tools, a number (+1
 deletes them again; it rings nobody. Use a server you test on. The result is in docs/api.md ("Checked with Vapi's SDK").
 """
 import json
+import os
 import sys
 import tempfile
 import urllib.parse
@@ -119,6 +120,11 @@ step("knowledge_bases_v_2.find_all", lambda: client.knowledge_bases_v_2.knowledg
 step("analytics.get", lambda: client.analytics.get(queries=[{
     "table": "call", "name": "calls", "operations": [{"operation": "count", "column": "id"}]}]))
 step("chats.list", lambda: client.chats.list())
+if os.environ.get("SDK_CHECK_CHAT"):  # spends the assistant's model tokens, so only on request
+    chat = step("chats.create", lambda: client.chats.create(assistant_id=aid, input="hello"))
+    if chat is not None:
+        step("chats.get", lambda: client.chats.get(chat.id))
+        step("chats.delete", lambda: client.chats.delete(chat.id))
 step("sessions.list", lambda: client.sessions.list())
 
 # --- clean up, which is also the delete calls ---

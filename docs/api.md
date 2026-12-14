@@ -451,15 +451,30 @@ curl -X POST http://localhost:8000/analytics -H "Authorization: Bearer $OPENRING
 - `timeRange` defaults to the last 7 days; `step` is `hour`, `day`, `week`, `month` or `year`.
 - Not there: the `subscription` table, `history`, `concurrency` and `groupByVariableValue` (answered with HTTP 400).
 
+### Chat
+
+`POST /chat` talks to an assistant in text, one turn per request, as Vapi's does:
+
+```bash
+curl -X POST http://localhost:8000/chat -H "Authorization: Bearer $OPENRING_API_KEY" \
+  -H "Content-Type: application/json" -d '{"assistantId": "ASSISTANT_ID", "input": "What time do you open?"}'
+```
+
+The answer is in `output`. Send its `id` as `previousChatId` to carry the conversation on. `GET /chat`,
+`GET /chat/{id}` and `DELETE /chat/{id}` read and remove chats. Each turn spends the assistant's model tokens.
+Not there yet: the assistant's tools (the model isn't offered them), squads, streaming, sessions and SMS
+(answered with HTTP 400).
+
 ### Checked with Vapi's SDK
 
-Vapi's official Python SDK (`vapi_server_sdk` 3.0.0), pointed at an OpenRing server, on December 11, 2026: **35 of the
-38 calls we try pass.** The SDK parses every answer into Vapi's own types, so a pass means the JSON is what a Vapi client
+Vapi's official Python SDK (`vapi_server_sdk` 3.0.0), pointed at an OpenRing server, on December 14, 2026: **39 of the
+41 calls we try pass.** The SDK parses every answer into Vapi's own types, so a pass means the JSON is what a Vapi client
 expects. Run it yourself with `scripts/vapi_sdk_check.py`.
 
 - Pass: assistants, tools, phone numbers, squads and files (create, list, get, update, delete); calls (list, filters,
-  get, rename, delete); listing campaigns; analytics (a count of calls).
-- Fail, because OpenRing doesn't have them: chats, sessions and the second version of knowledge bases
+  get, rename, delete); listing campaigns; analytics (a count of calls); chats (create, list, get,
+  delete; creating one needs `SDK_CHECK_CHAT=1`, since it spends model tokens).
+- Fail, because OpenRing doesn't have them: sessions and the second version of knowledge bases
   (`/v2/knowledge-base`; the first, `/knowledge-base`, is in).
 - Not tried: creating calls and campaigns (they would ring someone; the test suite covers them against simulated
   carriers), recording downloads, and Vapi's evals, simulations, scorecards and structured outputs, which OpenRing
