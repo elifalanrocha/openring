@@ -58,7 +58,8 @@ def test_no_calls_still_gives_a_total():
 @pytest.mark.parametrize("query", [
     {"table": "subscription"}, {"operations": []}, {"operations": [{"operation": "history", "column": "id"}]},
     {"operations": [{"operation": "sum", "column": "id"}]}, {"groupBy": ["customer.number"]},
-    {"timeRange": {"step": "second"}}, {"timeRange": {"timezone": "Nowhere/Else"}}, {"timeRange": {"start": "soon"}},
+    {"timeRange": {"step": "second"}}, {"timeRange": {"end": "0001-01-01T00:00:00Z"}},
+    {"timeRange": {"timezone": "Nowhere/Else"}}, {"timeRange": {"start": "soon"}},
 ])
 def test_what_it_cant_answer_is_refused(query):
     with pytest.raises(ValueError):

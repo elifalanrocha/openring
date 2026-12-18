@@ -54,6 +54,9 @@ def test_a_transient_assistant_is_not_kept_with_the_chat(model):
     {"assistant": ASSISTANT, "input": [{"role": "tool", "content": "x"}]},
     {"assistant": ASSISTANT, "input": "hi", "stream": True}, {"assistant": ASSISTANT, "input": "hi", "squadId": "s"},
     {"assistant": ASSISTANT, "input": "x" * (chats.MAX_CHARS + 1)},
+    {"assistant": {"model": "x"}, "input": "hi"}, {"assistant": {"model": {"tools": ["x"]}}, "input": "hi"},
+    {"assistant": {"model": {"messages": "x"}}, "input": "hi"}, {"assistant": {"model": {"toolIds": 5}}, "input": "hi"},
+    {"assistant": ASSISTANT, "assistantOverrides": {"model": 5}, "input": "hi"},
 ])
 def test_what_it_cant_do_is_refused(model, body):
     assert make_client().post("/chat", headers=AUTH, json=body).status_code == 400

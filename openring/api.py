@@ -1964,6 +1964,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
         if not isinstance(assistant, dict) or (extra is not None and not isinstance(extra, dict)):
             raise HTTPException(status_code=400, detail="give an assistantId or an assistant object")
         try:
+            chats.check_assistant(overrides.apply(assistant, extra))
             plan = _plan(overrides.apply(assistant, extra), check_keys=False)  # text: no transcriber, no voice
             history = list((previous or {}).get("messages") or [])
             greeting = plan.assistant.get("firstMessage")

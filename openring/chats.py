@@ -40,6 +40,19 @@ def check_input(body: dict[str, Any]) -> list[dict[str, str]]:
     return [{"role": m["role"], "content": m["content"]} for m in given]
 
 
+def check_assistant(assistant: dict[str, Any]) -> None:
+    """The shapes a turn reads, for an assistant that came in the request. ValueError says which is wrong."""
+    model = assistant.get("model") or {}
+    if not isinstance(model, dict):
+        raise ValueError("model is an object")
+    for key in ("messages", "tools"):
+        value = model.get(key) or []
+        if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+            raise ValueError(f"model.{key} is a list of objects")
+    if not isinstance(model.get("toolIds") or [], list):
+        raise ValueError("model.toolIds is a list")
+
+
 async def _run_tool(tool: dict[str, Any] | None, call_id: str, raw: Any, *, assistant: dict[str, Any],
                     store: Any, messages: list[dict[str, Any]]) -> str:
     """What the model reads back from one tool call; a failure is said to it, as on a call."""

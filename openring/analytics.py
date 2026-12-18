@@ -152,4 +152,7 @@ def run(calls: list[dict[str, Any]], body: Any, now: datetime | None = None) -> 
     if not isinstance(queries, list) or not 0 < len(queries) <= MAX_QUERIES:
         raise ValueError(f"send 1 to {MAX_QUERIES} queries")
     now = now or datetime.now(timezone.utc)
-    return [_one(calls, query, now) for query in queries]
+    try:
+        return [_one(calls, query, now) for query in queries]
+    except OverflowError:
+        raise ValueError("timeRange: the dates are out of range") from None
