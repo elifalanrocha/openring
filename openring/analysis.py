@@ -142,19 +142,27 @@ def model_for(plan: Any) -> tuple[str, str, str, dict[str, str]]:
     return provider, model, base, headers
 
 
-async def complete(base: str, model: str, headers: dict[str, str], messages: list[dict[str, Any]],
-                   timeout: float) -> tuple[str, dict[str, int]]:
-    """The model's answer and its token usage, from an OpenAI-compatible chat completions API."""
+async def ask(base: str, model: str, headers: dict[str, str], messages: list[dict[str, Any]], timeout: float,
+              tools: list[dict[str, Any]] | None = None) -> tuple[dict[str, Any], dict[str, int]]:
+    """The model's message and its token usage, from an OpenAI-compatible chat completions API."""
+    body: dict[str, Any] = {"model": model, "messages": messages, "temperature": 0}
+    if tools:
+        body["tools"] = tools
     async with netguard.client(timeout=timeout) as client:
-        res = await client.post(base.rstrip("/") + "/chat/completions", headers=headers,
-                                json={"model": model, "messages": messages, "temperature": 0})
+        res = await client.post(base.rstrip("/") + "/chat/completions", headers=headers, json=body)
     if res.status_code >= 400:
         raise httpx.HTTPStatusError(f"HTTP {res.status_code}", request=res.request, response=res)
-    body = res.json()
-    text = ((body.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-    usage = body.get("usage") or {}
-    return text.strip(), {"prompt": int(usage.get("prompt_tokens") or 0),
-                          "completion": int(usage.get("completion_tokens") or 0)}
+    answer = res.json()
+    usage = answer.get("usage") or {}
+    return ((answer.get("choices") or [{}])[0].get("message") or {}), {
+        "prompt": int(usage.get("prompt_tokens") or 0), "completion": int(usage.get("completion_tokens") or 0)}
+
+
+async def complete(base: str, model: str, headers: dict[str, str], messages: list[dict[str, Any]],
+                   timeout: float) -> tuple[str, dict[str, int]]:
+    """The model's answer and its token usage."""
+    message, usage = await ask(base, model, headers, messages, timeout)
+    return (message.get("content") or "").strip(), usage
 
 
 def json_object(text: str) -> dict[str, Any] | None:

@@ -462,8 +462,9 @@ curl -X POST http://localhost:8000/chat -H "Authorization: Bearer $OPENRING_API_
 
 The answer is in `output`. Send its `id` as `previousChatId` to carry the conversation on. `GET /chat`,
 `GET /chat/{id}` and `DELETE /chat/{id}` read and remove chats. Each turn spends the assistant's model tokens.
-Not there yet: the assistant's tools (the model isn't offered them), squads, streaming, sessions and SMS
-(answered with HTTP 400).
+The assistant's `function`, `apiRequest`, `query` and `mcp` tools run as on a call, up to 5 rounds per turn, and
+their calls and results are in `output`. `endCall`, `transferCall` and `handoff` act on a phone line, so they are not
+offered. Not there yet: squads, streaming, sessions and SMS (answered with HTTP 400).
 
 ### Checked with Vapi's SDK
 

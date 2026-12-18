@@ -17,11 +17,11 @@ ASSISTANT = {"name": "Desk", "firstMessage": "Hello!", "transcriber": {"provider
 def model(monkeypatch):
     seen = []
 
-    async def complete(base, name, headers, messages, timeout):
+    async def ask(base, name, headers, messages, timeout, tools=None):
         seen.append(messages)
-        return f"answer {len(seen)}", {"prompt": 1000, "completion": 100}
+        return {"content": f"answer {len(seen)}"}, {"prompt": 1000, "completion": 100}
 
-    monkeypatch.setattr(analysis, "complete", complete)
+    monkeypatch.setattr(analysis, "ask", ask)
     monkeypatch.setenv("GROQ_API_KEY", "fake")
     return seen
 
@@ -61,12 +61,67 @@ def test_what_it_cant_do_is_refused(model, body):
 
 
 def test_a_model_that_fails_is_a_502_without_its_address(monkeypatch):
-    async def complete(*_):
+    async def ask(*_):
         raise httpx.ConnectError("https://secret.example/key")
 
-    monkeypatch.setattr(analysis, "complete", complete)
+    monkeypatch.setattr(analysis, "ask", ask)
     client = make_client()
     answer = client.post("/chat", headers=AUTH, json={"assistant": ASSISTANT, "input": "hi"})
     assert answer.status_code == 502 and "secret" not in answer.text
     assert client.get("/chat", headers=AUTH).json()["results"] == []
     assert client.post("/chat", json={}).status_code == 401
+
+
+LOOKUP = {"type": "function", "function": {"name": "lookup", "parameters": {"type": "object", "properties": {}}},
+          "server": {"url": "https://example.com/tool"}}
+WITH_TOOLS = {**ASSISTANT, "model": {**ASSISTANT["model"], "tools": [LOOKUP, {"type": "endCall"}]}}
+
+
+def _scripted(monkeypatch, *answers):
+    """The model says each of `answers` in turn (an exception is raised); the tool's server answers "shipped"."""
+    asked, ran = [], []
+
+    async def ask(base, name, headers, messages, timeout, tools=None):
+        asked.append((messages, tools))
+        answer = answers[min(len(asked), len(answers)) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer, {"prompt": 10, "completion": 1}
+
+    async def call_server(tool, call_id, arguments, **_):
+        ran.append(arguments)
+        return "shipped"
+
+    monkeypatch.setattr(analysis, "ask", ask)
+    monkeypatch.setattr(chats.tools, "call_server", call_server)
+    monkeypatch.setenv("GROQ_API_KEY", "fake")
+    return asked, ran
+
+
+CALL = {"content": None, "tool_calls": [{"id": "t1", "function": {"name": "lookup", "arguments": '{"order": "7"}'}}]}
+
+
+def test_a_tool_runs_and_the_model_reads_its_result(monkeypatch):
+    asked, ran = _scripted(monkeypatch, CALL, {"content": "It shipped."}, {"content": "Yes."})
+    client = make_client()
+    made = client.post("/chat", headers=AUTH, json={"assistant": WITH_TOOLS, "input": "where is 7?"}).json()
+    assert ran == [{"order": "7"}]
+    assert [m["role"] for m in made["output"]] == ["assistant", "tool", "assistant"]
+    assert made["output"][-1]["content"] == "It shipped."
+    assert [t["function"]["name"] for t in asked[0][1]] == ["lookup"]  # endCall acts on a phone line: not offered
+    assert asked[1][0][-1] == {"role": "tool", "tool_call_id": "t1", "content": "shipped"}
+    client.post("/chat", headers=AUTH, json={"previousChatId": made["id"], "assistant": WITH_TOOLS, "input": "sure?"})
+    assert [m["role"] for m in asked[2][0]].count("tool") == 1  # the next turn remembers it
+
+
+def test_a_model_that_keeps_calling_tools_is_stopped(monkeypatch):
+    asked, ran = _scripted(monkeypatch, CALL)
+    answer = make_client().post("/chat", headers=AUTH, json={"assistant": WITH_TOOLS, "input": "hi"})
+    assert answer.status_code == 201 and len(ran) == chats.MAX_TOOL_ROUNDS and asked[-1][1] is None
+
+
+def test_a_model_that_fails_after_a_tool_ran_is_not_an_error(monkeypatch):
+    _, ran = _scripted(monkeypatch, CALL, httpx.ConnectError("x"))
+    answer = make_client().post("/chat", headers=AUTH, json={"assistant": WITH_TOOLS, "input": "book it"})
+    assert answer.status_code == 201 and len(ran) == 1
+    assert answer.json()["output"][-1]["content"] == chats.NO_ANSWER

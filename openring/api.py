@@ -1971,12 +1971,11 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
             if previous is None and greeting and mode == "assistant-speaks-first":
                 history.append({"role": "assistant", "content": greeting})
             history += said
-            text, cost = await chats.reply(plan, history)
+            output, cost = await chats.reply(plan, history, store)
         except (ProviderError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
         except httpx.HTTPError as exc:  # never the address or the key
             raise HTTPException(status_code=502, detail=f"the model couldn't answer ({type(exc).__name__})") from None
-        output = [{"role": "assistant", "content": text}]
         kept = {"name": body.get("name"), "assistantId": None if body.get("assistant") else assistant_id,
                 "previousChatId": body.get("previousChatId"), "cost": cost}
         return store.create("chats", {"input": body["input"], "output": output, "messages": [*history, *output],
