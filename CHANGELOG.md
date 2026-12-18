@@ -6,7 +6,20 @@ All notable changes to OpenRing are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-18
+
+### Fixed
+
+- New installs of earlier releases could pull Pipecat 1.19, which breaks Genesys calls: Pipecat is now kept below 1.19.
+
 ### Added
+
+- `/chat`, Vapi's text chat with an assistant: one turn per request, `previousChatId` carries it on, and the
+  assistant's `function`, `apiRequest`, `query` and `mcp` tools run (beta, tested only against a pretend model).
+- `POST /analytics`: Vapi's queries over your call records (count, sum, average, minimum, maximum; grouped and by day
+  in your timezone).
+- Gemini Live as a speech-to-speech model (beta, never tried with Google's real API; needs the `google` extra).
+- Speech-to-speech calls are priced, at their audio-token rates, and say the end-call and idle messages.
 
 - `phone_task` in `openring mcp` (beta, tested only against a pretend Twilio): an AI agent asks for one call with a task
   ("book a table for two at 8 pm") and gets back `achieved`, `answer` and the transcript. The voice says it is an AI,
