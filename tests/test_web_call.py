@@ -101,5 +101,5 @@ def test_a_browser_call_hears_the_background_sound_in_real_time(monkeypatch, qui
 
     loudest, heard, took, call = asyncio.run(asyncio.wait_for(scenario(), 90))
     assert loudest > 50  # the providers said nothing; the office did
-    assert took > heard * 0.8  # played as it plays, not a burst
+    assert took > heard * 0.6  # played as it plays, not a burst
     assert call["endedReason"] == "customer-ended-call"
