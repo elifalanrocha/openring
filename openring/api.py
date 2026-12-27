@@ -1582,6 +1582,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
     @app.post("/call", status_code=201, dependencies=auth_deps)
     async def create_call(body: dict[str, Any]) -> dict[str, Any]:
         """Outbound phone call, Vapi-style: the assistant calls `customer.number` from one of your numbers."""
+        for key in ("schedulePlan", "customers"):  # dialing now would be a wrong call to a real person
+            if body.get(key):
+                raise HTTPException(status_code=400, detail=f"{key} is not supported on /call yet: "
+                                                            "one call, now. Use /campaign to schedule or call a list")
         number = _outbound_number(str(body.get("phoneNumberId") or ""))
         customer = _customer(body.get("customer"), "customer", sip_address=True)
         if (number.get("provider") or "twilio") in ("telnyx", "plivo", "vonage") and not customer.get("number"):

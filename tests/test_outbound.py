@@ -231,3 +231,14 @@ def test_twilio_is_asked_to_detect_machines_only_when_given_the_parameters(monke
     asyncio.run(twilio.create_call("AC1", "tok", **base, machine_detection=detection))
     assert "MachineDetection" not in sent[0]
     assert (sent[1]["MachineDetection"], sent[1]["MachineDetectionTimeout"]) == ("DetectMessageEnd", "25")
+
+
+def test_a_call_with_a_schedule_or_a_list_is_refused_not_placed_now(placed):
+    client, _, n = _setup()
+    base = {"phoneNumberId": n["id"], "customer": {"number": "+55 11 91234-5678"}}
+    later = {"schedulePlan": {"earliestAt": "2030-01-01T00:00:00Z"}}
+    several = {"customers": [{"number": "+55 11 91234-5678"}, {"number": "+55 11 98765-4321"}]}
+    for extra in (later, several):
+        r = client.post("/call", json={**base, **extra}, headers=AUTH)
+        assert r.status_code == 400 and "/campaign" in r.json()["detail"]
+    assert placed == []
