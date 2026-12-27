@@ -439,6 +439,29 @@ LIMITS = (("maxDurationSeconds", 10, 43_200), ("silenceTimeoutSeconds", 5, 3_600
 IDLE_LIMITS = (("idleTimeoutSeconds", 5, 60), ("idleMessageMaxSpokenCount", 1, 10))
 
 
+# Vapi fields OpenRing knows and does not use yet, with what that means for the call. The list shrinks as they land.
+IGNORED = {
+    "hooks": "hooks do not run",
+    "compliancePlan": "hipaaEnabled and pciEnabled promise nothing here: transcripts sit in this server's SQLite file",
+    "recordingConsentPlan": "nobody is asked for consent before a recording starts",
+    "monitorPlan": "live listening and control are not available",
+    "observabilityPlan": "no traces are sent",
+    "backgroundSpeechDenoisingPlan": "the caller's audio is not denoised",
+}
+IGNORED_MODEL = {"maxTokens": "the model's answer length is not capped"}
+IGNORED_VOICE = {key: "voice tuning is not sent to the provider" for key in
+                 ("stability", "similarityBoost", "style", "useSpeakerBoost", "optimizeStreamingLatency")}
+
+
+def ignored_fields(assistant: dict[str, Any]) -> list[str]:
+    """What this assistant sets that OpenRing does not do, one short sentence each: it is told, not silently dropped."""
+    found = [f"{key} is ignored: {why}" for key, why in IGNORED.items() if assistant.get(key)]
+    for part, table in (("model", IGNORED_MODEL), ("voice", IGNORED_VOICE)):
+        section = assistant.get(part) if isinstance(assistant.get(part), dict) else {}
+        found += [f"{part}.{key} is ignored: {why}" for key, why in table.items() if section.get(key) is not None]
+    return found
+
+
 def speaking_plans(assistant: dict[str, Any], warnings: list[str]) -> dict[str, Any]:
     """Vapi's startSpeakingPlan, stopSpeakingPlan and keypadInputPlan as StackPlan fields. Values out of Vapi's ranges
     are refused; what Pipecat can't do is named in `warnings`, never silently dropped."""
@@ -638,6 +661,7 @@ def resolve_plan(assistant: dict[str, Any], *, check_keys: bool = True, with_fal
         except ValueError as exc:
             raise ProviderError(f"transcriber.model: {exc}") from exc
     words, word_warnings = stt_words(transcriber, stt_provider, stt_model)
+    word_warnings.extend(ignored_fields(assistant))  # shared with the plan and its speaking plans
 
     llm_provider = _canonical(model["provider"])
     llm_api_key = None

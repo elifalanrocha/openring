@@ -67,7 +67,8 @@ def test_import_copies_tools_assistants_and_twilio_numbers():
     assert front["model"]["toolIds"] == [tools["book"]["id"]]  # remapped; the deleted tool is dropped
     assert front["analysisPlan"] == ASSISTANT["analysisPlan"] and "orgId" not in front
     by_name = {a["name"]: a for a in report["assistants"]}
-    assert by_name["Front desk"]["problems"] == [] and by_name["Front desk"]["created"] is True
+    assert by_name["Front desk"]["problems"] == ["1 of its tools could not be copied: it calls without them"]
+    assert by_name["Front desk"]["created"] is True
     assert "playht voice x" in by_name["Fancy"]["problems"][0]  # imported anyway, flagged for a fix
     fancy = store.get("assistants", by_name["Fancy"]["id"])
     assert fancy["voice"] == {"provider": "kokoro", "voiceId": "af_heart"}  # so it can take calls at once
@@ -218,3 +219,15 @@ def test_a_provider_without_a_key_here_is_replaced_by_one_that_has_one(monkeypat
     lone = Store(":memory:")
     again = run(lone, {**DATA, "assistant": [odd]})
     assert lone.get("assistants", again["assistants"][0]["id"])["transcriber"]["provider"] == "soniox"
+
+
+def test_import_names_what_the_assistant_sets_and_this_server_ignores():
+    store = Store(":memory:")
+    odd = {**ASSISTANT, "id": "as-odd", "hooks": [{"on": "call.ending"}], "compliancePlan": {"hipaaEnabled": True},
+           "model": {**ASSISTANT["model"], "maxTokens": 200, "toolIds": ["gone"]},
+           "voice": {**ASSISTANT["voice"], "stability": 0.4}}
+    report = run(store, {**DATA, "assistant": [odd]})
+    problems = " | ".join(report["assistants"][0]["problems"])
+    for field in ("hooks", "compliancePlan", "model.maxTokens", "voice.stability"):
+        assert f"{field} is ignored" in problems
+    assert "1 of its tools could not be copied" in problems

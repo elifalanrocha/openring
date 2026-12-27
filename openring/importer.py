@@ -21,6 +21,7 @@ from .providers import (
     TTS_PROVIDERS,
     ProviderError,
     _canonical,
+    ignored_fields,
     resolve_plan,
 )
 from .store import Store, is_phone_number
@@ -142,6 +143,7 @@ def _assistant_problems(assistant: dict[str, Any]) -> list[str]:
         resolve_plan(assistant, check_keys=False)
     except ProviderError as exc:
         problems.append(str(exc))
+    problems.extend(ignored_fields(assistant))
     if (assistant.get("artifactPlan") or {}).get("recordingEnabled") is True:
         problems.append("it records its calls on this server: make sure callers are told, or turn it off")
     for tool in (assistant.get("model") or {}).get("tools") or []:
@@ -214,8 +216,10 @@ async def import_account(
     for assistant in assistants:
         clean = _clean(assistant, base_url)
         model = dict(clean.get("model") or {})
+        lost = 0
         if model.get("toolIds"):
-            model["toolIds"] = [tool_ids[str(t)] for t in model["toolIds"] if str(t) in tool_ids]
+            kept = [tool_ids[str(t)] for t in model["toolIds"] if str(t) in tool_ids]
+            lost, model["toolIds"] = len(model["toolIds"]) - len(kept), kept
             clean["model"] = model
         voice_note = _own_voice(clean)
         key_notes = _with_keys_here(clean)
@@ -228,6 +232,8 @@ async def import_account(
         assistant_ids[str(assistant.get("id"))] = doc["id"]
         report["assistants"].append({"id": doc["id"], "name": doc.get("name") or "Untitled", "created": created,
                                      "problems": [*([voice_note] if voice_note else []), *key_notes,
+                                                  *([f"{lost} of its tools could not be copied: it calls without them"]
+                                                    if lost else []),
                                                   *_assistant_problems(doc)]})
 
     # Handoffs name assistants by id, so they can only be pointed at the copies now.

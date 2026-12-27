@@ -20,6 +20,7 @@ All notable changes to OpenRing are listed here. The format follows
   in your timezone).
 - Gemini Live as a speech-to-speech model (beta, never tried with Google's real API; needs the `google` extra).
 - An `assistant-request` answer's `assistantOverrides` apply to that call; `end-of-call-report` carries `artifact.transcript`, `startedAt`, `endedAt`, `cost` and `customer`; `POST /call` refuses `schedulePlan` and `customers` instead of dialing at once.
+- The import report and the call's warnings name the Vapi fields OpenRing ignores (`hooks`, `compliancePlan`, `recordingConsentPlan`, `maxTokens`, voice tuning and more) and tools an assistant lost in the copy.
 - Speech-to-speech calls are priced, at their audio-token rates, and say the end-call and idle messages.
 
 - `phone_task` in `openring mcp` (beta, tested only against a pretend Twilio): an AI agent asks for one call with a task

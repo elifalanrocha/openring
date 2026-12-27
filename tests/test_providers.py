@@ -394,3 +394,17 @@ def test_voices_that_need_a_session_open_their_own_and_minimax_gets_its_group(ke
     monkeypatch.setenv("MINIMAX_GROUP_ID", "g-123")
     _, _, tts = build_services(resolve_plan(assistant(voice={"provider": "minimax", "voiceId": "v"})))
     assert tts._group_id == "g-123" and tts._session is None  # opened on start, closed on stop
+
+
+def test_a_field_the_code_uses_is_not_on_the_ignored_list():
+    """When a field starts to work it must leave providers.IGNORED, or the dashboard keeps saying it does nothing."""
+    import pathlib
+    import re
+
+    from openring import providers
+
+    code = "\n".join(p.read_text(encoding="utf-8") for p in pathlib.Path(providers.__file__).parent.glob("*.py")
+                     if p.name != "importer.py")
+    for key in (*providers.IGNORED, *providers.IGNORED_MODEL, *providers.IGNORED_VOICE):
+        uses = re.findall(rf"""(?:get\(|\[)["']{key}["']""", code)
+        assert not uses, f"{key} is read by the code but listed as ignored"
