@@ -386,7 +386,7 @@ with `server.headers` and `server.secret` (as `X-Vapi-Secret`):
   of exchanges so far);
 - `user-interrupted` when the caller talks over the assistant;
 - `hang` when the caller has waited 5 seconds for an answer;
-- `end-of-call-report` with the transcript and per-turn latency.
+- `end-of-call-report` with the transcript (`artifact.messages`, and `artifact.transcript` as "AI: ... / User: ..." lines), `startedAt`, `endedAt`, `cost`, `customer` and per-turn latency.
 
 Every message sent shows on the call's page, under **Webhooks**: the type, the server (without its query string), its
 HTTP answer or why it failed, and how long it took (`GET /call/{id}/webhooks`, OpenRing's own). The log is kept in
@@ -398,7 +398,7 @@ transcriber hears (`transcriptType` `partial`, then `final`) and each thing the 
 arrive in order; when your server is slow, partial transcripts are the ones left out. Not sent yet: `model-output`,
 `voice-input` and `transfer-update`. A phone number without an assistant but with its own
 `server.url` asks it on each incoming call (`assistant-request`) and uses the `assistantId` or the transient
-`assistant` it answers. `POST /call` also takes a transient `assistant` instead of an `assistantId`.
+`assistant` it answers, with the `assistantOverrides` it sends for this caller (a name from your CRM). `POST /call` also takes a transient `assistant` instead of an `assistantId`.
 
 ### Recorded messages and on-call escalations
 

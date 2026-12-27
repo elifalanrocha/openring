@@ -492,3 +492,38 @@ def test_the_greeting_reaches_the_server_as_voice_input(monkeypatch):
     inputs = [m["input"] for _, m in sent if m["type"] == "voice-input"]
     assert ASSISTANT["firstMessage"] in inputs
     assert all(m["call"]["id"] == params["callId"] for _, m in sent)
+
+
+def test_assistant_request_answer_keeps_the_overrides_for_this_caller():
+    got = ask(lambda r: httpx.Response(200, json={"assistantId": "a-1", "assistantOverrides": {
+        "variableValues": {"name": "Maria"}}}))
+    assert got == {"assistantId": "a-1", "assistantOverrides": {"variableValues": {"name": "Maria"}}}
+    assert ask(lambda r: httpx.Response(200, json={"assistantId": "a-1", "assistantOverrides": "x"})) == {
+        "assistantId": "a-1"}
+
+
+def test_inbound_call_applies_the_overrides_the_server_sent(monkeypatch):
+    client, store, a = inbound_app(monkeypatch, {"server": SERVER})
+    sent = {"variableValues": {"name": "Maria"}, "firstMessage": "Oi, {{name}}"}
+
+    async def fake_request(*_a):
+        return {"assistantId": a["id"], "assistantOverrides": sent}
+
+    monkeypatch.setattr("openring.api.request_assistant", fake_request)
+    _, params = _ring(client)
+    assert store.get("calls", params["callId"])["assistantOverrides"] == sent
+
+    async def broken(*_a):
+        return {"assistantId": a["id"], "assistantOverrides": {"model": {"provider": "nope"}}}
+
+    monkeypatch.setattr("openring.api.request_assistant", broken)
+    root, params = _ring(client)
+    assert params is None and root.find("./Say") is not None
+    assert store.list("calls")[0]["status"] == "ended"
+
+
+def test_the_report_text_is_vapis_transcript_lines():
+    from openring.bot import transcript_text
+    rows = [{"role": "assistant", "message": "Hi"}, {"role": "tool_calls", "toolCalls": []},
+            {"role": "user", "message": "Hello"}]
+    assert transcript_text(rows) == "AI: Hi\nUser: Hello"

@@ -237,6 +237,12 @@ def transcript_messages(messages: list[Any]) -> list[dict[str, Any]]:
     return transcript
 
 
+def transcript_text(transcript: list[dict[str, Any]]) -> str:
+    """Vapi's `artifact.transcript`: one line per turn, "AI: ..." and "User: ..."."""
+    names = {"assistant": "AI", "user": "User"}
+    return "\n".join(f"{names[m['role']]}: {m['message']}" for m in transcript if m.get("role") in names)
+
+
 def opening(plan: StackPlan) -> str | None:
     """What an assistant does on taking a call, by Vapi's `firstMessageMode`: "speak" its first message, "generate"
     one with the model, or None to wait for the caller."""
@@ -1045,7 +1051,8 @@ async def run_call(
                 "endedReason": ended_reason,
                 "durationSeconds": duration,
                 "messages": transcript,
-                "artifact": {"messages": transcript, "performanceMetrics": performance_metrics(turns, first_word_ms),
+                "artifact": {"messages": transcript, "transcript": transcript_text(transcript),
+                             "performanceMetrics": performance_metrics(turns, first_word_ms),
                              **(recording_urls if recorded else {})},
                 "cost": breakdown["total"],
                 "costBreakdown": breakdown,
@@ -1062,7 +1069,9 @@ async def run_call(
                 await outbox.flush()
                 await server_messages.send(
                     plan.assistant, "end-of-call-report", ended, endedReason=ended_reason,
-                    artifact=ended.get("artifact") or {"messages": transcript},
+                    artifact=ended.get("artifact")
+                    or {"messages": transcript, "transcript": transcript_text(transcript)},
+                    **{k: ended[k] for k in ("startedAt", "endedAt", "cost", "customer") if ended.get(k) is not None},
                     **({"analysis": ended["analysis"]} if ended.get("analysis") else {}),
                 )
 

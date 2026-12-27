@@ -2199,7 +2199,13 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
                     _validate_assistant(answer["assistant"])
                 if "squad" in answer:
                     _validate_squad(answer["squad"])
-            except (AssistantRequestError, HTTPException) as exc:
+                if overrides.changes_assistant(answer.get("assistantOverrides")):
+                    target = answer.get("assistant") or answer.get("squad") or \
+                        store.get("assistants" if "assistantId" in answer else "squads",
+                                  answer.get("assistantId") or answer.get("squadId"))
+                    for member in squads.cast(target, store, answer["assistantOverrides"], call.get("customer")):
+                        _validate_assistant(member)
+            except (AssistantRequestError, HTTPException, ProviderError) as exc:
                 reason = getattr(exc, "ended_reason", "assistant-request-returned-invalid-assistant")
                 logger.warning("call {}: assistant-request to {} failed: {}", call["id"],
                                netguard.safe_url_for_logs(ask["url"]), getattr(exc, "detail", exc))

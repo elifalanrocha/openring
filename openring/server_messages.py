@@ -290,12 +290,15 @@ async def request_assistant(
         raise AssistantRequestError("assistant-request-returned-invalid-json", "the answer is not a JSON object")
     if body.get("error"):
         raise AssistantRequestError("assistant-request-returned-error", str(body["error"]))
+    # What the server knows about this caller (a name from its CRM): Vapi applies it to the answer.
+    given = body.get("assistantOverrides")
+    extra = {"assistantOverrides": given} if isinstance(given, dict) else {}
     if body.get("assistantId"):
-        return {"assistantId": str(body["assistantId"])}
+        return {"assistantId": str(body["assistantId"]), **extra}
     if isinstance(body.get("assistant"), dict):
-        return {"assistant": body["assistant"]}
+        return {"assistant": body["assistant"], **extra}
     if body.get("squadId"):
-        return {"squadId": str(body["squadId"])}
+        return {"squadId": str(body["squadId"]), **extra}
     if isinstance(body.get("squad"), dict):
-        return {"squad": body["squad"]}
+        return {"squad": body["squad"], **extra}
     raise AssistantRequestError("assistant-request-returned-no-assistant", "the answer has no assistantId or assistant")
