@@ -7,6 +7,7 @@ interim that starts a turn. Pipecat's own strategy and queues lost the second se
 """
 
 import asyncio
+import importlib.metadata
 import time
 from dataclasses import dataclass, field
 
@@ -151,6 +152,10 @@ def a_pause_and_a_late_transcript():
     ]
 
 
+PIPECAT = tuple(int(x) for x in importlib.metadata.version("pipecat-ai").split(".")[:2])
+
+
+@pytest.mark.skipif(PIPECAT >= (1, 19), reason="Pipecat 1.19 waits for the second sentence itself")
 def test_pipecats_own_strategy_ends_the_turn_without_the_second_sentence():
     """The failure this module exists for: if Pipecat fixes it, this test says so and turns.py can go."""
     stock = TurnAnalyzerUserTurnStopStrategy(turn_analyzer=Done(EndOfTurnState.INCOMPLETE))

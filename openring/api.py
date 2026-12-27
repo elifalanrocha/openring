@@ -2776,7 +2776,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
             return
         serializer = GenesysAudioHookSerializer()
         opened = await serializer.deserialize(first)  # also keeps the session's caller and variables
-        await websocket.send_text(json.dumps(opened.message))
+        for frame in opened if isinstance(opened, list) else [opened]:  # Pipecat 1.19 answers a list, 1.18 a frame
+            await websocket.send_text(json.dumps(frame.message))
 
         async def refuse(why: str) -> None:
             """Ends the session with an error, so the Architect flow takes its failure path."""

@@ -10,7 +10,7 @@ All notable changes to OpenRing are listed here. The format follows
 
 ### Fixed
 
-- New installs of earlier releases could pull Pipecat 1.19, which breaks Genesys calls: Pipecat is now kept below 1.19.
+- New installs of earlier releases could pull Pipecat 1.19, which breaks Genesys calls: 0.1.9 works with Pipecat 1.15 to 1.19 and stays below 1.20.
 
 ### Added
 
